@@ -1,21 +1,23 @@
 import { todoSubtree, todoSubtreeBasis } from "@workspace/todo-list";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { LocalRecord } from "@workspace/contracts";
+import type { DomainEntry, LocalRecord } from "@workspace/contracts";
 import type { DomainViewHandle } from "./domain-view.js";
 import type { ProgressResult, useTodoProgress } from "./use-todo-progress.js";
-import { prepareTodoMutation, projectTodo } from "@workspace/todo-list";
+import { isTodoProjectDomain, prepareTodoMutation, projectTodo } from "@workspace/todo-list";
 
 export const TodoDetails = forwardRef<DomainViewHandle, {
+  domains: readonly DomainEntry[]; onProject(domain: DomainEntry): void;
   initialDelete?: boolean; records: readonly LocalRecord[]; canComplete: boolean; conflicted?: boolean; snapshot: LocalRecord; today: string; onClose(): void; onMissing(recordId: string): void; progress: ReturnType<typeof useTodoProgress>;
-}>(function TodoDetails({ initialDelete, snapshot, today, onClose, onMissing, progress, conflicted, records, canComplete }, ref) {
+}>(function TodoDetails({ domains, onProject, initialDelete, snapshot, today, onClose, onMissing, progress, conflicted, records, canComplete }, ref) {
   const [record, setRecord] = useState(snapshot);
   const [phase, setPhase] = useState<"loading" | "ready" | "missing" | "error">(progress.locked(snapshot.recordId) ? "ready" : "loading");
   const [message, setMessage] = useState("");
-  const [editor, setEditor] = useState<{ kind: "text" | "date" | "notes" | "repeat"; base: LocalRecord; value: string } | null>(() => {
+  const [editor, setEditor] = useState<{ kind: "text" | "date" | "notes" | "repeat" | "project"; base: LocalRecord; value: string } | null>(() => {
     const pending = progress.pending(snapshot.recordId);
     if (pending?.command.kind === "text") return { kind: "text", base: pending.record, value: pending.command.text };
     if (pending?.command.kind === "date") return { kind: "date", base: pending.record, value: pending.command.dueDate ?? "" };
     if (pending?.command.kind === "notes") return { kind: "notes", base: pending.record, value: pending.command.notes };
+    if (pending?.command.kind === "project") return { kind: "project", base: pending.record, value: JSON.stringify(pending.command) };
     if (pending?.command.kind === "repeat") return { kind: "repeat", base: pending.record, value: JSON.stringify(pending.command) };
     return null;
   });
@@ -54,7 +56,7 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
     else if (result.record) { setRecord(result.record); setPhase("ready"); }
     if (result.saved) { setEditor(null); setDeleting(null); setMessage("");  }
   }
-  async function beginEditor(kind: "text" | "date" | "notes" | "repeat") {
+  async function beginEditor(kind: "text" | "date" | "notes" | "repeat" | "project") {
     if (conflicted || deleting || startingEditor.current || editor?.kind === kind) return;
     startingEditor.current = true;
     try {
@@ -69,7 +71,7 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
         operationId: crypto.randomUUID(), draft: base.payload ?? {} });
       if (!result.ok) { setMessage(result.message); return; }
       setRecord(base); setPhase("ready");
-      setEditor({ kind, base, value: kind === "repeat" ? JSON.stringify({ frequency: base.payload?.repeatFrequency ?? null, target: base.payload?.repeatTarget ?? 1, timezone: base.payload?.repeatTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }) : String(base.payload?.[kind === "date" ? "dueDate" : kind] ?? "") }); setMessage("");
+      setEditor({ kind, base, value: kind === "project" ? JSON.stringify({ name: base.payload?.projectName ?? "", domainId: base.payload?.projectDomainId }) : kind === "repeat" ? JSON.stringify({ frequency: base.payload?.repeatFrequency ?? null, target: base.payload?.repeatTarget ?? 1, timezone: base.payload?.repeatTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone }) : String(base.payload?.[kind === "date" ? "dueDate" : kind] ?? "") }); setMessage("");
     } catch { setMessage("暂时无法保护编辑内容，请保留原任务后重试。"); }
     finally { startingEditor.current = false; }
   }
@@ -77,8 +79,8 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
     if (!editor) return;
     const value = { ...editor.base.payload };
     if (editor.kind === "notes") value.notes = editor.value;
-    else if (editor.kind === "repeat") {
-      try { const mutation = prepareTodoMutation(value, { ...JSON.parse(editor.value), kind: "repeat" }, new Date().toISOString()); if (mutation.kind === "put") { for (const key of Object.keys(value)) delete value[key]; Object.assign(value, mutation.payload); } } catch { /* Keep draft even while a number is being edited. */ }
+    else if (editor.kind === "repeat" || editor.kind === "project") {
+      try { const mutation = prepareTodoMutation(value, { ...JSON.parse(editor.value), kind: editor.kind }, new Date().toISOString()); if (mutation.kind === "put") { for (const key of Object.keys(value)) delete value[key]; Object.assign(value, mutation.payload); } } catch { /* Keep draft even while a number is being edited. */ }
     }
     else if (editor.kind === "text") value.text = editor.value;
     else if (editor.value) value.dueDate = editor.value;
@@ -107,7 +109,7 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
     }
     if (!editor) return !progress.locked(snapshot.recordId);
     if (editor.kind === "date" && dateField.current && !dateField.current.validity.valid) { setMessage("请输入有效的日历日期，或明确清除为未设置。"); return false; }
-    const command = editor.kind === "repeat" ? { ...JSON.parse(editor.value), kind: "repeat" as const } : editor.kind === "notes" ? { kind: "notes" as const, notes: editor.value } : editor.kind === "text" ? { kind: "text" as const, text: editor.value } : { kind: "date" as const, dueDate: editor.value || null };
+    const command = editor.kind === "project" ? { ...JSON.parse(editor.value), kind: "project" as const } : editor.kind === "repeat" ? { ...JSON.parse(editor.value), kind: "repeat" as const } : editor.kind === "notes" ? { kind: "notes" as const, notes: editor.value } : editor.kind === "text" ? { kind: "text" as const, text: editor.value } : { kind: "date" as const, dueDate: editor.value || null };
     try { prepareTodoMutation(editor.base.payload ?? {}, command, new Date().toISOString()); }
     catch (error) { setMessage(error instanceof Error ? error.message : "修改内容无效。"); return false; }
     const result = await progress.mutate(editor.base, command); accept(result); return result.saved;
@@ -124,14 +126,18 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
     return () => { active.current = false; window.removeEventListener("workspace:replica-updated", resume); window.removeEventListener("focus", resume); document.removeEventListener("visibilitychange", resume); };
   }, [snapshot.recordId]);
   function cancelEditor() { if (progress.locked(snapshot.recordId)) return; ++editorEpoch.current; setEditor(null); setMessage(""); void editorQueue.current.then(() => window.workspaceSetup.domains({ action: "editor-clear", recordId: snapshot.recordId })); }
-  function fieldEditor() { if (!editor) return null; return (<div data-testid="todo-editor" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) void saveEditor(); }} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelEditor(); } if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229 && editor?.kind !== "repeat") { event.preventDefault(); void saveEditor(); } }}>
+  function fieldEditor() { if (!editor) return null; return (<div data-testid="todo-editor" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) void saveEditor(); }} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelEditor(); } if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229 && editor?.kind !== "repeat" && editor?.kind !== "project") { event.preventDefault(); void saveEditor(); } }}>
 
-        {editor.kind === "repeat" ? (() => { const config = JSON.parse(editor.value); const update = (patch: object) => setEditor({...editor,value:JSON.stringify({...config,...patch})}); return <><label>刷新周期<select autoFocus aria-label="刷新周期" disabled={locked} value={config.frequency ?? ""} onChange={e=>update({frequency:e.target.value || null})}><option value="">不重复</option><option value="day">每天零点</option><option value="week">每周一零点</option><option value="month">每月一日零点</option></select></label><label>每周期次数<input aria-label="每周期次数" type="number" min={1} max={1000} step={1} disabled={locked || !config.frequency} value={config.target} onChange={e=>update({target:Number(e.target.value)})}/></label><p>调整重复设置后，本周期进度归零。按 {config.timezone} 时间刷新。</p></>; })() : editor.kind === "notes" ? <label>任务备注<textarea aria-label="任务备注" autoFocus value={editor.value} readOnly={locked} onChange={e=>setEditor({...editor,value:e.target.value})}/></label> : editor.kind === "text" ? <label>编辑任务内容<textarea aria-label="编辑任务内容" autoFocus value={editor.value} readOnly={locked} onChange={(event) => setEditor({ ...editor, value: event.target.value })} /></label>
+        {editor.kind === "project" ? <><label>手动输入项目名称<input autoFocus disabled={locked} value={JSON.parse(editor.value).domainId ? "" : JSON.parse(editor.value).name} onChange={event => setEditor({ ...editor, value: JSON.stringify({ name: event.target.value }) })} /></label><label>选择项目插件<select disabled={locked} value={projectOptions.some(item => item.definition.domainId === JSON.parse(editor.value).domainId) ? JSON.parse(editor.value).domainId : ""} onChange={event => { const item = projectOptions.find(option => option.definition.domainId === event.target.value); setEditor({ ...editor, value: JSON.stringify(item ? { domainId: item.definition.domainId, name: item.displayName ?? item.definition.name } : { name: "" }) }); }}><option value="">不关联插件</option>{projectOptions.map(item => <option key={item.definition.domainId} value={item.definition.domainId}>{item.displayName ?? item.definition.name}</option>)}</select></label><button disabled={locked} onClick={() => setEditor({ ...editor, value: JSON.stringify({ name: "" }) })}>清空关联</button><button disabled={locked} onClick={() => void saveEditor()}>保存关联</button></> : editor.kind === "repeat" ? (() => { const config = JSON.parse(editor.value); const update = (patch: object) => setEditor({...editor,value:JSON.stringify({...config,...patch})}); return <><label>刷新周期<select autoFocus aria-label="刷新周期" disabled={locked} value={config.frequency ?? ""} onChange={e=>update({frequency:e.target.value || null})}><option value="">不重复</option><option value="day">每天零点</option><option value="week">每周一零点</option><option value="month">每月一日零点</option></select></label><label>每周期次数<input aria-label="每周期次数" type="number" min={1} max={1000} step={1} disabled={locked || !config.frequency} value={config.target} onChange={e=>update({target:Number(e.target.value)})}/></label><p>调整重复设置后，本周期进度归零。按 {config.timezone} 时间刷新。</p></>; })() : editor.kind === "notes" ? <label>任务备注<textarea aria-label="任务备注" autoFocus value={editor.value} readOnly={locked} onChange={e=>setEditor({...editor,value:e.target.value})}/></label> : editor.kind === "text" ? <label>编辑任务内容<textarea aria-label="编辑任务内容" autoFocus value={editor.value} readOnly={locked} onChange={(event) => setEditor({ ...editor, value: event.target.value })} /></label>
 
           : <><label>截止日期选择<input ref={dateField} type="date" aria-label="截止日期选择" autoFocus value={editor.value} disabled={locked} onChange={(event) => setEditor({ ...editor, value: event.target.value })} /></label><button disabled={locked} onClick={() => setEditor({ ...editor, value: "" })}>清除日期</button></>}
 
 
       </div>); }
+  const projects = domains.filter(item => !item.removed && isTodoProjectDomain(item.definition.domainId));
+  const projectOptions = projects.filter(item => item.enabled && item.programAvailable);
+  const linkedProject = projects.find(item => item.definition.domainId === record.payload?.projectDomainId);
+  const projectName = linkedProject ? linkedProject.displayName ?? linkedProject.definition.name : String(record.payload?.projectName ?? "");
   const display = projectTodo(record, today);
   return <div className="todo-detail-backdrop"><div className="inspector-date">{new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", weekday: "short" }).format(new Date())}<span aria-hidden="true">✣</span></div><section ref={panel} role="dialog" aria-modal="true" aria-labelledby="todo-detail-title" className="todo-detail" data-testid="todo-details" onKeyDown={(event) => {
     if (event.key === "Escape") { event.stopPropagation(); requestClose(); }
@@ -151,6 +157,10 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
       <p className="scope-note">当前显示本机保存成果；接续情况见同步状态。</p>
       {editor?.kind === "text" ? fieldEditor() : <div className="todo-full-text direct-edit" tabIndex={0} aria-label="任务内容，双击编辑" data-testid="todo-full-text" onDoubleClick={() => void beginEditor("text")} onKeyDown={e => { if (e.key === "Enter") void beginEditor("text"); }}>{display.text}</div>}
       <p className="inspector-status">□　{display.status === "completed" ? "已完成" : display.status === "unfinished" ? "进行中" : "无法识别，待核对"}</p>
+      <div className="inspector-field"><h3>关联项目</h3>{editor?.kind === "project" ? fieldEditor() : <div className="inspector-value">
+        {linkedProject?.enabled && linkedProject.programAvailable ? <button type="button" onClick={() => onProject(linkedProject)}>{projectName}</button> : <span>{projectName || "未设置"}{record.payload?.projectDomainId && "（项目不可用）"}</span>}
+        <button type="button" disabled={locked || !!deleting} onClick={() => void beginEditor("project")}>设置关联项目</button>
+      </div>}</div>
       <div className="inspector-field"><h3>▧　备注</h3>{editor?.kind === "notes" ? fieldEditor() : <div className="inspector-value inspector-notes direct-edit" tabIndex={0} onDoubleClick={() => void beginEditor("notes")} onKeyDown={e => { if (e.key === "Enter") void beginEditor("notes"); }}>{display.notes || "双击添加备注…"}</div>}</div>
       <div className="inspector-field">
         <details className="prerequisite-picker" onToggle={event => {

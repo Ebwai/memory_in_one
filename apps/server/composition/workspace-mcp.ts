@@ -1,6 +1,6 @@
 import { WorkspacePortability } from "./workspace-portability.js";
 import { isPresetDomain } from "@workspace/contracts";
-import { currentTodoRows, prepareTodo, prepareTodoMutation, prepareTodoTree, todoSubtreeBasis, TODO_DOMAIN } from "@workspace/todo-list";
+import { currentTodoRows, isTodoProjectDomain, prepareTodo, prepareTodoMutation, prepareTodoTree, todoSubtreeBasis, TODO_DOMAIN } from "@workspace/todo-list";
 import { parseExtension, validateExtensionRecord } from "@workspace/extension-sdk";
 import { canonical, type McpPrepared, type ContentValue, type DomainRegistration, type UploadRequest } from "@workspace/contracts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -108,7 +108,7 @@ export class WorkspaceMcp {
           let batch: UploadRequest[] | undefined;
           if (domainId === TODO_DOMAIN) {
             if (action === "create" || action === "update" && raw.mode !== undefined) {
-              const modes: Record<string, string[]> = { text: ["text"], notes: ["notes"], prerequisite: ["prerequisiteId"], date: ["dueDate"], repeat: ["frequency", "target", "timezone"], completion: ["completed"], all: ["text", "notes", "prerequisiteId", "dueDate", "frequency", "target", "timezone", "completed"] };
+              const modes: Record<string, string[]> = { text: ["text"], notes: ["notes"], project: ["project"], prerequisite: ["prerequisiteId"], date: ["dueDate"], repeat: ["frequency", "target", "timezone"], completion: ["completed"], all: ["text", "notes", "project", "prerequisiteId", "dueDate", "frequency", "target", "timezone", "completed"] };
               if (raw.dueDate !== undefined) access.require(grant, domainId, "date");
               if (raw.completed === true || action === "update" && raw.completed === false) access.require(grant, domainId, raw.completed ? "complete" : "restore");
               const mode = action === "create" ? "all" : String(raw.mode);
@@ -121,6 +121,21 @@ export class WorkspaceMcp {
               let rows = action === "create" ? [...original, {workspaceId:identity.workspaceId,domainId,recordId,localSequence:0,deleted:false,payload:prepareTodo(raw.text,audit.time)}] : original;
               const commands: import("@workspace/todo-list").TodoCommand[] = [];
               if (action !== "create" && raw.text !== undefined) commands.push({kind:"text",text:raw.text as string});
+              if (raw.project !== undefined) {
+                const project = raw.project;
+                if (project === null) commands.push({ kind: "project", name: "" });
+                else {
+                  if (typeof project !== "object" || Array.isArray(project) || Object.keys(project).length !== 1) throw new Error("关联项目须提供 name 或 domainId。");
+                  if (typeof project.name === "string" && project.name.trim()) commands.push({ kind: "project", name: project.name });
+                  else if (typeof project.domainId === "string" && isTodoProjectDomain(project.domainId)) {
+                    access.require(grant, project.domainId, "read");
+                    const registration = await store.authorityRead({ workspaceId: identity.workspaceId, domainId: DOMAIN_REGISTRY, recordId: project.domainId });
+                    const target = registration?.value as unknown as DomainRegistration | undefined;
+                    if (!target?.enabled || target.removed) throw new Error("该项目插件当前不可用。");
+                    commands.push({ kind: "project", domainId: project.domainId, name: target.displayName ?? target.definition.name });
+                  } else throw new Error("关联项目须提供非空名称或有效项目插件 ID。");
+                }
+              }
               if (raw.notes !== undefined) commands.push({kind:"notes",notes:raw.notes as string});
               if (raw.dueDate !== undefined) commands.push({kind:"date",dueDate:raw.dueDate as string|null});
               if (raw.frequency !== undefined) commands.push({kind:"repeat",frequency:raw.frequency as "day"|"week"|"month"|null,target:Number(raw.target ?? 1),timezone:String(raw.timezone ?? "UTC")});
@@ -138,6 +153,7 @@ export class WorkspaceMcp {
               }));
               if (!batch.length) batch = undefined;
             }
+            else if (action === "update" && raw.project !== undefined) throw new Error("更新关联项目时请使用 project 或 all 模式。");
             else if (action === "create") value = prepareTodo(raw.text, audit.time);
             else {
               const command = action === "update" ? (raw.notes !== undefined ? { kind: "notes", notes: raw.notes } : raw.frequency !== undefined ? { kind: "repeat", frequency: raw.frequency, target: raw.target, timezone: raw.timezone } : { kind: "text", text: raw.text }) : action === "date" ? { kind: "date", dueDate: raw.dueDate } :
@@ -185,7 +201,18 @@ export class WorkspaceMcp {
         if (input.domainId !== TODO_DOMAIN) return result;
         const versions = await store.authorityList(identity.workspaceId, TODO_DOMAIN);
         const effective = currentTodoRows(versions.map(v=>({workspaceId:v.workspaceId,domainId:v.domainId,recordId:v.recordId,localSequence:v.revision,deleted:v.value===null,payload:v.value})),new Date().toISOString());
-        const project = (version: import("@workspace/contracts").AuthorityVersion) => ({...version, effectiveValue: effective.find(r=>r.recordId===version.recordId)?.payload ?? null});
+        const projects = new Map((await store.authorityList(identity.workspaceId, DOMAIN_REGISTRY))
+          .filter(row => isTodoProjectDomain(row.recordId) && (grant.domains.includes("*") || grant.domains.includes(row.recordId)) && !row.value?.removed)
+          .map(row => [row.recordId, row.value as unknown as DomainRegistration]));
+        const project = (version: import("@workspace/contracts").AuthorityVersion) => {
+          const effectiveValue = effective.find(row => row.recordId === version.recordId)?.payload ?? null;
+          const { projectDomainId, projectName } = effectiveValue ?? {};
+          const target = typeof projectDomainId === "string" ? projects.get(projectDomainId) : undefined;
+          const association = typeof projectDomainId === "string"
+            ? { domainId: projectDomainId, name: target?.displayName ?? target?.definition.name ?? projectName, available: !!target?.enabled }
+            : typeof projectName === "string" ? { name: projectName } : null;
+          return { ...version, effectiveValue, project: association };
+        };
         return {...result, ...(result.record ? {record:project(result.record)} : {}), ...(result.records ? {records:result.records.map(project)} : {})};
       }
       if (method === "status") {
@@ -201,7 +228,7 @@ export class WorkspaceMcp {
           const r = await store.authorityRead({ workspaceId: identity.workspaceId, domainId: DOMAIN_REGISTRY, recordId: id });
           capabilities[id] = id === TODO_DOMAIN ? ["create", "update", "date", "complete", "restore", "delete"] : (r?.value as unknown as DomainRegistration).definition.actions;
         }
-        return { contentProtocol: 2, workspace: identity, grant: { name: grant.name, actions: grant.actions }, authorizedDomains: grant.domains, domains, capabilities };
+        return { contentProtocol: 2, todoProject: true, workspace: identity, grant: { name: grant.name, actions: grant.actions }, authorizedDomains: grant.domains, domains, capabilities };
       }
       throw new Error("工具不可用。");
     } finally { await store.close(); }

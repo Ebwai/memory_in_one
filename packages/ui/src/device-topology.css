@@ -1,0 +1,25 @@
+.device-topology{overflow-x:auto;padding:16px 0}
+.device-topology .topology-diagram{display:grid;width:max-content;min-width:100%;justify-items:center}
+.device-topology .topology-node{display:grid;justify-items:center;align-content:start;gap:6px;text-align:center}
+.device-topology .topology-server{position:relative;padding-bottom:23px}
+.device-topology .topology-server:after{content:"";position:absolute;bottom:0;left:50%;height:18px;border-left:2px solid #828282}
+.device-topology .topology-server:only-child{padding-bottom:0}
+.device-topology .topology-server:only-child:after{display:none}
+.device-topology .topology-devices{display:grid;grid-auto-flow:column;grid-auto-columns:126px;padding:0;margin:0;list-style:none}
+.device-topology .topology-device{position:relative;padding:30px 8px 0;min-width:0;--connection:#b42318}
+.device-topology .topology-device[data-online=true]{--connection:#167644}
+.device-topology .topology-device:before{content:"";position:absolute;top:0;left:0;right:0;border-top:2px solid #828282}
+.device-topology .topology-device:first-child:before{left:50%}
+.device-topology .topology-device:last-child:before{right:50%}
+.device-topology .topology-device:after{content:"";position:absolute;top:0;left:50%;height:24px;border-left:2px solid var(--connection)}
+.device-topology .topology-device strong{max-width:110px;overflow-wrap:anywhere}
+.device-topology .topology-state{color:var(--connection);font-size:.85em;font-weight:700}
+.device-topology .topology-device time{max-width:110px;font-size:.75em}
+.device-topology .topology-icon{position:relative;display:block;box-sizing:border-box;width:35px;height:24px;border:2px solid currentColor;border-radius:3px;margin:3px 0 7px}
+.device-topology .topology-icon[data-kind=computer]:after{content:"";position:absolute;width:14px;height:5px;bottom:-7px;left:50%;transform:translateX(-50%);border-bottom:2px solid currentColor;background:linear-gradient(currentColor,currentColor) center/2px 100% no-repeat}
+.device-topology .topology-icon[data-kind=phone]{width:19px;height:32px;margin:0 0 2px;border-bottom-width:5px}
+.device-topology .topology-icon[data-kind=server]{width:38px;height:29px;margin-bottom:2px}
+.device-topology .topology-icon[data-kind=server] i{position:absolute;inset:50% 0 auto;border-top:2px solid currentColor}
+.device-topology .topology-icon[data-kind=server]:before,.device-topology .topology-icon[data-kind=server]:after{content:"";position:absolute;left:5px;width:4px;height:4px;background:currentColor}
+.device-topology .topology-icon[data-kind=server]:before{top:4px}
+.device-topology .topology-icon[data-kind=server]:after{bottom:3px}

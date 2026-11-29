@@ -3,6 +3,8 @@ import type { LocalRecord } from "@workspace/contracts";
 import { currentTodo } from "./repetition.js";
 export interface TodoDisplay {
   readonly notes: string;
+  readonly projectName: string | null;
+  readonly projectDomainId: string | null;
   readonly repeatFrequency: string | null;
   readonly repeatTarget: number;
   readonly repeatCount: number;
@@ -50,7 +52,8 @@ export function projectTodo(record: LocalRecord, today: string): TodoDisplay | n
     else if (!isCalendarDate(today)) warnings.push("当前设备日期无法识别，无法判定时间状态");
     else dateLabel = dueDate === today ? "今天到期" : dueDate < today ? "已逾期 · " + dueDate : "截止 " + dueDate;
   }
-  return { notes: typeof payload?.notes === "string" ? payload.notes : "", repeatFrequency: typeof payload?.repeatFrequency === "string" ? payload.repeatFrequency : null, repeatTarget: Number(payload?.repeatTarget ?? 0), repeatCount: Number(payload?.repeatCount ?? 0), recordId: record.recordId, text, status, dueDate, dueState, dateLabel, warning: warnings.length ? warnings.join("；") : null,
+  return { projectName: typeof payload?.projectName === "string" ? payload.projectName : null,
+    projectDomainId: typeof payload?.projectDomainId === "string" ? payload.projectDomainId : null, notes: typeof payload?.notes === "string" ? payload.notes : "", repeatFrequency: typeof payload?.repeatFrequency === "string" ? payload.repeatFrequency : null, repeatTarget: Number(payload?.repeatTarget ?? 0), repeatCount: Number(payload?.repeatCount ?? 0), recordId: record.recordId, text, status, dueDate, dueState, dateLabel, warning: warnings.length ? warnings.join("；") : null,
     createdAt: typeof payload?.createdAt === "string" ? payload.createdAt : null,
     completedAt: typeof payload?.completedAt === "string" ? payload.completedAt : null,
     localSequence: record.localSequence };

@@ -7,7 +7,7 @@ import { RecordEditor } from './record-editor';
 import { Client } from './client';
 import { installNetwork } from './network';
 import { file } from './files';
-import { TODO_DOMAIN, currentTodoRows, filterTodoTree, groupTodoTree, type TodoFilterStatus, localCalendarDate, todoSubtreeBasis } from '@workspace/todo-list';
+import { TODO_DOMAIN, currentTodoRows, filterTodoTree, todoProjectFilterOptions, groupTodoTree, type TodoFilterStatus, localCalendarDate, todoSubtreeBasis } from '@workspace/todo-list';
 import { noteTitle, NOTES_DOMAIN, isProjectDomain, type DomainEntry, type LocalRecord, type RetainedConflict, type WorkspaceIdentity, type JsonObject } from '@workspace/contracts';
 
 const defaultSshConfig = {host:'',user:'',port:22,remotePort:43127,localPort:42081,fingerprint:'',password:'',privateKey:'',passphrase:''};
@@ -33,6 +33,7 @@ function App({ client, savedSshConfig }: { client: Client; savedSshConfig: SshCo
   const [filterOpen, setFilterOpen] = useState(false);
   const [deadlineEnabled, setDeadlineEnabled] = useState(true);
   const [timeField, setTimeField] = useState<'createdAt' | 'dueDate' | 'completedAt'>('dueDate');
+  const [projectFilter, setProjectFilter] = useState("");
   const [keyword, setKeyword] = useState('');
   const [deadlineStart, setDeadlineStart] = useState('');
   const [deadlineEnd, setDeadlineEnd] = useState('');
@@ -52,6 +53,7 @@ function App({ client, savedSshConfig }: { client: Client; savedSshConfig: SshCo
     finally { setBusy(false); }
   }
   useEffect(()=>{setText(client.loadCapture(domain));setNoteHeading(client.loadCapture(domain + ':title'));setCollapsed(new Set());},[domain,client.current?.replica]);
+  useEffect(() => { setProjectFilter(''); }, [client.current?.replica]);
   useEffect(() => { void refresh().catch(e => setMessage(e.message)); }, [domain, client.current?.replica]);
   useEffect(() => {
     const timer = setInterval(() => { if (!busy) void client.sync().then(refresh).catch(e => setMessage(e.message)); }, 10000);
@@ -74,8 +76,9 @@ function App({ client, savedSshConfig }: { client: Client; savedSshConfig: SshCo
   for (const node of nodes) {
     if (node.parentId && (collapsed.has(node.parentId) || hidden.has(node.parentId))) hidden.add(node.recordId);
   }
+  const projectFilters = todoProjectFilterOptions(nodes, domains);
   const filteredTodos = filterEnabled && domain === TODO_DOMAIN ? new Set(filterTodoTree(nodes, todoStatus, today,
-    deadlineEnabled ? { start: deadlineStart, end: deadlineEnd, field: timeField } : undefined, keyword).map(node => node.recordId)) : null;
+    deadlineEnabled ? { start: deadlineStart, end: deadlineEnd, field: timeField } : undefined, keyword, projectFilter).map(node => node.recordId)) : null;
   const visibleRows = contentRows.filter(row => {
     if (row.deleted) return false;
     if (domain === TODO_DOMAIN) return filteredTodos ? filteredTodos.has(row.recordId) : !hidden.has(row.recordId);
@@ -102,6 +105,7 @@ function App({ client, savedSshConfig }: { client: Client; savedSshConfig: SshCo
         {filterOpen && <fieldset className="todo-filter-fields">
           <legend>筛选策略</legend>
           <label className="todo-deadline-enabled"><input type="checkbox" checked={filterEnabled} onChange={event => setFilterEnabled(event.target.checked)} />启用筛选</label>
+          <label>关联项目<select value={projectFilter} onChange={event => setProjectFilter(event.target.value)}><option value="">全部项目</option><option value="none">未关联</option>{projectFilters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
           <label>关键字<input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="搜索内容或备注" /></label>
           <label>时间类型<select value={timeField} onChange={event => setTimeField(event.target.value as typeof timeField)}>
             <option value="createdAt">创建时间</option><option value="dueDate">截止时间</option><option value="completedAt">完成时间</option>
@@ -129,6 +133,7 @@ function App({ client, savedSshConfig }: { client: Client; savedSshConfig: SshCo
             await client.store.saveEditor({workspaceId:selected.workspaceId,domainId:domain,recordId:selected.recordId,value,baseSequence:selected.localSequence,operationId:'editor-'+selected.recordId});
           } catch { setMessage('编辑保护暂未保存，请保留输入。'); }
         } : undefined}
+        domains={domains} onProject={id => { setSelected(null); setDomain(id); }}
         todoRows={domain === TODO_DOMAIN ? contentRows : undefined}
         save={(value, move) => run(async () => {
           if (domain === TODO_DOMAIN) await client.editTodo(selected.recordId,selected.localSequence,value,move);
@@ -159,7 +164,7 @@ function App({ client, savedSshConfig }: { client: Client; savedSshConfig: SshCo
     {page==='server'&&<section><h2>服务器与同步</h2><ConnectionTopology key={client.current?.replica} client={client} /><h3>SSH 加密连接</h3>{hasSavedSshConfig && <p>已保存 SSH 连接配置</p>}{([['host','服务器地址'],['user','SSH 用户'],['fingerprint','已核验的 SHA256 主机指纹'],['password','SSH 密码'],['passphrase','私钥口令']] as const).map(([key,label])=><label key={key}>{label}<input type="text" autoComplete="off" spellCheck={false} value={sshConfig[key]} onChange={e=>setSshConfig({...sshConfig,[key]:e.target.value})}/></label>)}{([['port','SSH 端口'],['remotePort','远端服务端口'],['localPort','手机回环端口']] as const).map(([key,label])=><label key={key}>{label}<input type="number" value={sshConfig[key]} onChange={e=>setSshConfig({...sshConfig,[key]:Number(e.target.value)})}/></label>)}<label>私钥（可选）<textarea value={sshConfig.privateKey} onChange={e=>setSshConfig({...sshConfig,privateKey:e.target.value})}/></label><button disabled={busy} onClick={()=>void run(async()=>{const result=await nativeCall('ssh',{action:'connect',config:JSON.stringify(sshConfig)});if(!result.ok)throw new Error(result.message);const saved=JSON.parse(window.AndroidPlatform.credential('save','ssh-config',JSON.stringify(sshConfig)));if(!saved.ok)throw new Error('隧道已连接，但配置保存失败。');setUrl(result.value);setPage('spaces');setHasSavedSshConfig(true);},'SSH 已连接。请核验转发地址的空间身份后接入。')}>建立 SSH 隧道</button><button disabled={busy} onClick={()=>void run(async()=>{const result=await nativeCall('ssh',{action:'disconnect',config:''});if(!result.ok)throw new Error(result.message);})}>断开 SSH</button><p>{client.current?.endpoint||'当前为手机本机空间。'}</p><button disabled={busy||!client.current} onClick={()=>void run(()=>client.sync(),client.message)}>立即同步</button><p>接入远程空间后每 10 秒尝试接续；离线修改先保存本机，联网后补同步。</p></section>}
     {page==='mcp'&&client.current&&<section><h2>MCP 授权与调用</h2><button disabled={busy} onClick={()=>void run(async()=>setMcp({grants:await client.manage('grants'),calls:await client.manage('calls')}))}>刷新授权与调用记录</button><pre>{mcp?JSON.stringify(mcp,null,2):'点击刷新读取当前空间。'}</pre><label>授权名称<input value={name} onChange={e=>setName(e.target.value)}/></label><label>领域 ID（逗号分隔）<input value={grantDomains} onChange={e=>setGrantDomains(e.target.value)}/></label><label>动作（逗号分隔）<input value={grantActions} onChange={e=>setGrantActions(e.target.value)}/></label><button disabled={busy} onClick={()=>void run(async()=>setMcp(await client.manage('grant-create',{name,domains:grantDomains.split(',').map(s=>s.trim()),actions:grantActions.split(',').map(s=>s.trim())})), '授权已创建，请妥善保管仅展示一次的凭据。')}>创建授权</button><label>撤销授权 ID<input value={source} onChange={e=>setSource(e.target.value)}/></label><button disabled={busy} onClick={()=>setConfirmation({label:'撤销该 MCP 授权？',action:async()=>{await client.manage('grant-revoke',{id:source});}})}>撤销授权</button></section>}
     {page==='backup'&&client.current&&<section><h2>备份与恢复</h2><button disabled={busy} onClick={()=>void run(()=>client.exportBackup('local'))}>导出手机本机副本</button><button disabled={busy} onClick={()=>void run(()=>client.exportBackup('authority'))}>同步后导出统一位置完整备份</button><button disabled={busy} onClick={()=>void run(async()=>{const archive=await client.previewBackup();setConfirmation({label:`恢复「${archive.workspace.name}」的${archive.snapshot.source==='local'?'本机副本':'统一位置快照'}到新的隔离位置？现有空间不覆盖，旧授权不会恢复效力。`,action:async()=>{await client.restoreBackup(archive);setPage('content');}});})}>选择备份并预览恢复</button><h2>迁移切换</h2><button disabled={busy} onClick={()=>void run(async()=>setSource(JSON.stringify(await client.manage('migration-status'))),'已读取位置状态。')}>核对当前写入状态</button><p>{source}</p><button disabled={busy} onClick={()=>setConfirmation({label:'确认停止当前权威位置写入？请在停止后导出完整备份，再恢复目标。',action:async()=>{await client.stopMigration();}})}>停止旧位置写入</button><label><input type="checkbox" checked={isolated} onChange={e=>setIsolated(e.target.checked)}/>我已确认旧位置停用或隔离，并核对备份覆盖范围</label>{client.current.authorityPath&&<button disabled={busy||!isolated} onClick={()=>setConfirmation({label:'确认将当前隔离恢复的权威空间启用为唯一可写位置？',action:async()=>{await client.manage('migration-activate',{isolated});await client.sync();}})}>启用恢复的本机权威位置</button>}<label>已恢复的目标服务器地址<input value={url} onChange={e=>setUrl(e.target.value)}/></label><label>目标所有者凭据<input type="password" value={token} onChange={e=>setToken(e.target.value)}/></label><button disabled={busy||!url||!token} onClick={()=>setConfirmation({label:'核验同一空间与旧位置停写后，明确启用目标并切换？',action:async()=>{await client.switchMigration(url,token,isolated);setToken('');}})}>核验并切换迁移目标</button></section>}
-    {page==='settings'&&<section><h2>应用设置</h2><p>版本 1.3.5 · Android</p><button disabled={busy} onClick={()=>void run(async()=>{const response=await fetch('https://api.github.com/repos/Ebwai/memory_in_one/releases?per_page=100');if(!response.ok)throw new Error('暂时无法检查更新。');const found=selectAndroidUpdate(await response.json());setOffer(found);if(!found)setMessage('尚无可安装的更新版本。');},'版本检查完成。')}>检查更新</button>{offer&&<section><h3>新版本 {offer.version}</h3><p>{offer.notes}</p><button disabled={busy} onClick={()=>setConfirmation({label:'下载已核验来源的新版 APK，并交给 Android 系统确认安装？',action:async()=>{await nativeCall('update',offer as unknown as Record<string,unknown>);}})}>下载并安装更新</button></section>}<p>Android · 应用内工作台 · 无悬浮窗</p><button disabled={busy} onClick={()=>void run(()=>file('install'))}>选择新版 APK，交给系统安装</button><p>更新必须使用相同应用签名，由 Android 系统确认。</p></section>}
+    {page==='settings'&&<section><h2>应用设置</h2><p>版本 1.3.6 · Android</p><button disabled={busy} onClick={()=>void run(async()=>{const response=await fetch('https://api.github.com/repos/Ebwai/memory_in_one/releases?per_page=100');if(!response.ok)throw new Error('暂时无法检查更新。');const found=selectAndroidUpdate(await response.json());setOffer(found);if(!found)setMessage('尚无可安装的更新版本。');},'版本检查完成。')}>检查更新</button>{offer&&<section><h3>新版本 {offer.version}</h3><p>{offer.notes}</p><button disabled={busy} onClick={()=>setConfirmation({label:'下载已核验来源的新版 APK，并交给 Android 系统确认安装？',action:async()=>{await nativeCall('update',offer as unknown as Record<string,unknown>);}})}>下载并安装更新</button></section>}<p>Android · 应用内工作台 · 无悬浮窗</p><button disabled={busy} onClick={()=>void run(()=>file('install'))}>选择新版 APK，交给系统安装</button><p>更新必须使用相同应用签名，由 Android 系统确认。</p></section>}
     {!client.current&&page!=='spaces'&&<button onClick={()=>setPage('spaces')}>创建或接入工作空间</button>}
     {confirmation&&<div className="modal" role="dialog" aria-modal="true"><section><h2>请核对操作</h2><p>{confirmation.label}</p><button disabled={busy} onClick={()=>void run(async()=>{await confirmation.action();setConfirmation(null);})}>确认</button><button disabled={busy} onClick={()=>setConfirmation(null)}>取消</button></section></div>}<footer>保存与同步状态分别确认 · 数据按工作空间隔离</footer>
   </main>;

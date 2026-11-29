@@ -12,6 +12,7 @@ await Promise.all([
   build({ entryPoints: ["apps/desktop/bridge/workspace-preload.ts"], outfile: "apps/desktop/dist/bridge/workspace-preload.cjs",
     bundle: true, platform: "node", format: "cjs", external: ["electron"] }),
   copyFile("apps/desktop/renderer/workspace.html", "apps/desktop/dist/renderer/workspace.html"),
+  copyFile("packages/ui/src/device-topology.css", "apps/desktop/dist/renderer/device-topology.css"),
   copyFile("apps/desktop/renderer/workspace.css", "apps/desktop/dist/renderer/workspace.css"),
   copyFile("apps/desktop/renderer/index.html", "apps/desktop/dist/renderer/index.html"),
   copyFile("apps/desktop/renderer/style.css", "apps/desktop/dist/renderer/style.css"),

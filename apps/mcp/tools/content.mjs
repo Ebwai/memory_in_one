@@ -17,6 +17,7 @@ export function contentTools(info) {
           timeField: { type: 'string', enum: ['createdAt', 'dueDate', 'completedAt'] },
           start: string, end: string,
         });
+        if (prefix === 'todo' && info.todoProject) properties.projectDomainId = { ...string, description: '按项目插件 ID 筛选，匹配子项时保留祖先。' };
       } else {
         properties.operationId = { ...string, pattern: '^[a-zA-Z0-9_-]{1,100}$' };
         required.push('operationId');
@@ -29,8 +30,13 @@ export function contentTools(info) {
           if (action === 'create') required.push('text');
         } else if (prefix === 'todo' && action !== 'delete') {
           Object.assign(properties, { text: string, notes: string, prerequisiteId: { type: ['string', 'null'] }, dueDate: { type: ['string', 'null'] }, completed: { type: 'boolean', description: '普通任务切换完成状态；周期任务 true 按现有规则完成一次，达到 target 后才为已完成。' }, frequency: { type: ['string', 'null'], enum: ['day', 'week', 'month', null] }, target: { type: 'integer', minimum: 1, maximum: 1000 }, timezone: string });
+          if (info.todoProject) properties.project = { description: '手填名称、选择项目插件，或用 null 清空。', oneOf: [
+            { type: 'object', properties: { name: { ...string, minLength: 1 } }, required: ['name'], additionalProperties: false },
+            { type: 'object', properties: { domainId: { ...string, pattern: '^preset[.]project[.][a-z0-9-]{1,80}$' } }, required: ['domainId'], additionalProperties: false },
+            { type: 'null' },
+          ] };
           if (action === 'create') required.push('text');
-          else { properties.mode = { type: 'string', description: 'text 对应 text，notes 对应 notes，prerequisite 对应 prerequisiteId，date 对应 dueDate，repeat 对应 frequency/target/timezone，completion 对应 completed，all 支持组合。', enum: ['text', 'notes', 'prerequisite', 'date', 'repeat', 'completion', 'all'] }; required.push('mode'); }
+          else { properties.mode = { type: 'string', description: 'text 对应 text，notes 对应 notes，prerequisite 对应 prerequisiteId，date 对应 dueDate，repeat 对应 frequency/target/timezone，completion 对应 completed，all 支持组合。' + (info.todoProject ? ' project 模式对应 project。' : '') , enum: ['text', 'notes', 'prerequisite', 'date', 'repeat', 'completion', ...(info.todoProject ? ['project'] : []), 'all'] }; required.push('mode'); }
         }
       }
       if (prefix === 'note' && action === 'query') {
@@ -46,6 +52,10 @@ export function contentTools(info) {
 export async function executeContent(remote, name, input) {
   const [prefix, action] = name.split('_');
   const domainId = prefix === 'todo' ? 'builtin.todo' : NOTES_DOMAIN;
+  if (prefix === 'todo' && (input.project !== undefined || input.mode === 'project' || input.projectDomainId !== undefined || (Array.isArray(input.fields) && input.fields.includes('project')))) {
+    if (!(await remote('tools')).todoProject) throw new Error('当前工作空间的服务端不支持关联项目。');
+    if (input.projectDomainId !== undefined && (typeof input.projectDomainId !== 'string' || !/^preset[.]project[.][a-z0-9-]{1,80}$/.test(input.projectDomainId))) throw new Error('请提供有效项目插件 ID。');
+  }
   if (action === 'query') {
     if ((input.start || input.end) && !input.timeField) throw new Error('设置时间范围时请选择 timeField。');
     if (input.start && !Number.isFinite(Date.parse(input.start)) || input.end && !Number.isFinite(Date.parse(input.end))) throw new Error('时间范围无效。');
@@ -56,7 +66,7 @@ export async function executeContent(remote, name, input) {
       const rows = records.map(record => ({ ...record, payload: record.effectiveValue ?? record.value, localSequence: record.revision, deleted: record.value === null }));
       const today = localCalendarDate(new Date());
       const groups = groupTodoTree(rows, today);
-      const ids = new Set(filterTodoTree([...groups.unfinished, ...groups.completed], input.status ?? 'all', today, input.timeField ? { field: input.timeField, start: input.start ?? '', end: input.end ?? '' } : undefined, input.keyword ?? '').map(row => row.recordId));
+      const ids = new Set(filterTodoTree([...groups.unfinished, ...groups.completed], input.status ?? 'all', today, input.timeField ? { field: input.timeField, start: input.start ?? '', end: input.end ?? '' } : undefined, input.keyword ?? '', input.projectDomainId ? `plugin:${input.projectDomainId}` : '').map(row => row.recordId));
       if (input.recordId) {
         const matched = ids.has(input.recordId);
         ids.clear();
@@ -77,7 +87,7 @@ export async function executeContent(remote, name, input) {
       });
     }
     return { status: 'ok', records: records.map(record => {
-      const value = record.effectiveValue ?? record.value;
+      const value = { ...(record.effectiveValue ?? record.value), ...(Object.hasOwn(record, 'project') ? { project: record.project } : {}) };
       if (!input.fields) return { recordId: record.recordId, revision: record.revision, ...value };
       return { recordId: record.recordId, revision: record.revision, ...Object.fromEntries(input.fields.filter(field => field in (value ?? {})).map(field => [field, value[field]])) };
     }) };

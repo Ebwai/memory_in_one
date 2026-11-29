@@ -3,7 +3,12 @@ import { isCalendarDate } from "./review.js";
 
 import { currentTodo, repeatPeriod } from "./repetition.js";
 import type { RepeatFrequency } from "./repetition.js";
-export type TodoCommand = { readonly kind: "notes"; readonly notes: string }
+export function isTodoProjectDomain(id: string): boolean {
+  return /^preset\.project\.[a-z0-9-]{1,80}$/.test(id);
+}
+
+export type TodoCommand = { readonly kind: "project"; readonly name: string; readonly domainId?: string }
+  | { readonly kind: "notes"; readonly notes: string }
   | { readonly kind: "repeat"; readonly frequency: RepeatFrequency | null; readonly target: number; readonly timezone: string }
   | { readonly kind: "text"; readonly text: string } | { readonly kind: "date"; readonly dueDate: string | null }
   | { readonly kind: "prerequisite"; readonly recordId: string | null }
@@ -14,6 +19,18 @@ export function prepareTodoMutation(payload: JsonObject, raw: unknown, at: strin
   const command = raw as TodoCommand;
   if (!command || typeof command !== "object") throw new Error("无效的待办修改操作。");
   payload = currentTodo(payload, at);
+  if (command.kind === "project") {
+    if (typeof command.name !== "string" || (command.domainId !== undefined &&
+        (typeof command.domainId !== "string" || !isTodoProjectDomain(command.domainId) || !command.name.trim()))) {
+      throw new Error("关联项目无效。");
+    }
+    const next = { ...payload };
+    delete next.projectName;
+    delete next.projectDomainId;
+    if (command.name.trim()) next.projectName = command.name.trim();
+    if (command.domainId) next.projectDomainId = command.domainId;
+    return { kind: "put", payload: next };
+  }
   if (command.kind === "notes") {
     if (typeof command.notes !== "string") throw new Error("备注必须是文本。");
     return { kind: "put", payload: { ...payload, notes: command.notes } };

@@ -59,6 +59,7 @@ export class Client {
     this.registry = new DomainRegistry(profile.identity.workspaceId, this.store, this.programs, def => def.domainId !== TODO_DOMAIN && !matchesPreset(def));
     this.setting('current', replica);
     await this.programs.stage(todoDefinition);
+    await this.upgradeTodoDefinition();
     if (!profile.endpoint && !profile.replica.startsWith('restore-') && !(await this.registry.list()).length) await this.builtins();
     const notes = (await this.registry.list()).find(entry => entry.definition.domainId === NOTES_DOMAIN);
     const notesDefinition = presetDefinition(NOTES_DOMAIN);
@@ -108,17 +109,25 @@ export class Client {
     const result = await new CollectionContentService(content).mutate({ ...scope, operationId: crypto.randomUUID() }, row.localSequence, window.AndroidPlatform.hash(canonical({ command, at })), rows => prepareTodoTree(rows, recordId, command, at));
     if (result.status !== 'saved-local') throw new Error(result.message ?? '保存结果待核对。');
   }
+  private async upgradeTodoDefinition() {
+    const builtin = (await this.registry.list()).find(entry => entry.definition.domainId === TODO_DOMAIN);
+    if (builtin && builtin.definition.version !== todoDefinition.version) {
+      await this.registry.register(todoDefinition, "builtin-todo-upgrade-" + todoDefinition.version);
+    }
+  }
   async editTodo(recordId: string, baseSequence: number, payload: JsonObject, move?: Extract<import('@workspace/todo-list').TodoCommand, { kind: 'move' }>) {
     const content = await this.registry.contentStore(TODO_DOMAIN), scope={workspaceId:this.workspaceId,domainId:TODO_DOMAIN,recordId};
     const before=await content.readRecord(scope);if(!before||before.deleted||before.localSequence!==baseSequence)throw new Error('编辑依据已变化，请保留输入并核对。');
     const previous=before.payload!;
-    if(!move && (payload.prerequisiteId ?? null) === (previous.prerequisiteId ?? null) && String(payload.text??'')===String(previous.text??'')&&String(payload.notes??'')===String(previous.notes??'')&&(payload.dueDate||null)===(previous.dueDate||null)&&(payload.repeatFrequency||null)===(previous.repeatFrequency||null)&&(!payload.repeatFrequency||Number(payload.repeatTarget??1)===Number(previous.repeatTarget??1))){await this.store.clearEditor(scope);return;}
+    const projectChanged = payload.projectName !== previous.projectName || payload.projectDomainId !== previous.projectDomainId;
+    if(!projectChanged && !move && (payload.prerequisiteId ?? null) === (previous.prerequisiteId ?? null) && String(payload.text??'')===String(previous.text??'')&&String(payload.notes??'')===String(previous.notes??'')&&(payload.dueDate||null)===(previous.dueDate||null)&&(payload.repeatFrequency||null)===(previous.repeatFrequency||null)&&(!payload.repeatFrequency||Number(payload.repeatTarget??1)===Number(previous.repeatTarget??1))){await this.store.clearEditor(scope);return;}
     const at=new Date().toISOString(), operationId=crypto.randomUUID();
     const result=await new CollectionContentService(content).mutate({...scope,operationId},baseSequence,window.AndroidPlatform.hash(canonical({payload,at,move:move??null})),original=>{
       let working=[...original];
       const apply=(command:import('@workspace/todo-list').TodoCommand)=>{const changes=prepareTodoTree(working,recordId,command,at);working=working.map(row=>{const change=changes.find(c=>c.recordId===row.recordId);return change?{...row,payload:change.value,deleted:change.value===null}:row;});};
       apply({kind:'text',text:String(payload.text??'')});
       apply({kind:'notes',notes:String(payload.notes??'')});
+      if (projectChanged) apply({ kind: 'project', name: String(payload.projectName ?? ''), domainId: typeof payload.projectDomainId === 'string' ? payload.projectDomainId : undefined });
       apply({kind:'date',dueDate:payload.dueDate?String(payload.dueDate):null});
       const old=original.find(row=>row.recordId===recordId)?.payload;
       if((payload.repeatFrequency??null)!==(old?.repeatFrequency??null)||Number(payload.repeatTarget??1)!==Number(old?.repeatTarget??1))apply({kind:'repeat',frequency:(payload.repeatFrequency||null) as any,target:Number(payload.repeatTarget??1),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone});
@@ -163,6 +172,7 @@ export class Client {
         return registration ? { attributes: {}, validate: value => { if (value !== null) validateExtensionRecord(registration.definition, value); } } : undefined;
       })()).run();
       for (const row of await store.listRecords({ workspaceId: profile.identity.workspaceId, domainId: 'system.domains' })) { const entry = row.payload as unknown as DomainRegistration | null; if (!row.deleted && entry && matchesPreset(entry.definition)) await this.programs.stage(entry.definition); }
+      await this.upgradeTodoDefinition();
       const notes = (await this.registry.list()).find(entry => entry.definition.domainId === NOTES_DOMAIN);
       const notesDefinition = presetDefinition(NOTES_DOMAIN);
       if (notes && notes.definition.version !== notesDefinition.version) await this.registry.register(notesDefinition, 'preset-notes-upgrade-' + notesDefinition.version);

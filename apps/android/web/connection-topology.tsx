@@ -1,3 +1,4 @@
+import { DeviceTopology } from '@workspace/ui';
 import { useEffect, useState } from 'react';
 import type { Client } from './client';
 
@@ -30,9 +31,6 @@ export function ConnectionTopology({ client }: { client: Client }) {
     {!endpoint ? <p>接入服务器空间后可查看设备连接状态。</p> :
       error ? <p role="status">暂时无法读取服务器连接状态。</p> :
       devices === null ? <p role="status">正在查询设备…</p> :
-      devices.length === 0 ? <p>服务器尚未收到设备的同步记录。</p> :
-      <ul>{[...devices].reverse().map(device => <li key={device.id}>
-        {device.name} · {device.online ? '在线' : '离线'} · 最近同步 {new Date(device.seenAt).toLocaleString()}
-      </li>)}</ul>}
+      <><DeviceTopology devices={devices} />{devices.length === 0 && <p>服务器尚未收到设备的同步记录。</p>}</>}
   </section>;
 }

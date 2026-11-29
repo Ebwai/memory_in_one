@@ -1,3 +1,4 @@
+import { DeviceTopology } from "@workspace/ui";
 import { SshSettings } from "./ssh-settings.js";
 import { AppUpdate } from "./app-update.js";
 import { ExportScopePanel } from "./export-scope.js";
@@ -33,8 +34,7 @@ function ConnectionTopology({ binding }: { binding: WorkspaceBinding }) {
     <h2>服务器连接拓扑</h2>
     <p>{binding.workspace.name} · {binding.location}</p>
     {unavailable ? <p role="status">暂时无法读取服务器连接状态。</p> : devices === null ? <p role="status">正在查询设备…</p> :
-      devices.length === 0 ? <p>服务器尚未收到设备的同步记录。</p> : <ul>{[...devices].reverse().map(device =>
-        <li key={device.id}>{device.name} · {device.online ? "在线" : "离线"} · 最近同步 {new Date(device.seenAt).toLocaleString()}</li>)}</ul>}
+      <><DeviceTopology devices={devices} />{devices.length === 0 && <p>服务器尚未收到设备的同步记录。</p>}</>}
   </section>;
 }
 

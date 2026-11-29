@@ -1,7 +1,7 @@
 import { ConflictPanel } from "./conflict-panel.js";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { LocalRecord } from "@workspace/contracts";
-import { filterTodoTree, groupTodoTree, prepareTodo } from "@workspace/todo-list";
+import type { DomainEntry, LocalRecord } from "@workspace/contracts";
+import { filterTodoTree, todoProjectFilterOptions, groupTodoTree, prepareTodo } from "@workspace/todo-list";
 import type { TodoNode } from "@workspace/todo-list";
 import type { DomainResponse } from "../bridge/workspace-contracts.js";
 import { useTodoProgress } from "./use-todo-progress.js";
@@ -10,7 +10,7 @@ import { TodoDetails } from "./todo-details.js";
 import { useLocalDay } from "./use-local-day.js";
 import type { DomainViewHandle } from "./domain-view.js";
 
-export const TodoCapture = forwardRef<DomainViewHandle, { onManagement(): void; compact?: boolean; onToggleMode?(): void }>(function TodoCapture({ onManagement, compact, onToggleMode }, ref) {
+export const TodoCapture = forwardRef<DomainViewHandle, { domains: readonly DomainEntry[]; onProject(domain: DomainEntry): void; onManagement(): void; compact?: boolean; onToggleMode?(): void }>(function TodoCapture({ domains, onProject, onManagement, compact, onToggleMode }, ref) {
   const [text, setText] = useState("");
   const [records, setRecords] = useState<readonly LocalRecord[]>([]);
   const [message, setMessage] = useState("");
@@ -25,6 +25,7 @@ export const TodoCapture = forwardRef<DomainViewHandle, { onManagement(): void; 
   useEffect(() => { setExpanded(false); setUnfinishedExpanded(true); }, [compact]);
   useEffect(() => { const typing = (event: KeyboardEvent) => { if (!compact || selected || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return; const target = event.target as HTMLElement; if (target?.closest("input,textarea,select,[contenteditable=true]")) return; if (event.key.length === 1 || event.key === "Process") input.current?.focus(); }; window.addEventListener("keydown", typing, true); return () => window.removeEventListener("keydown", typing, true); });
   const [timeField, setTimeField] = useState<"createdAt" | "dueDate" | "completedAt">("dueDate");
+  const [projectFilter, setProjectFilter] = useState("");
   const [keyword, setKeyword] = useState("");
   const [filterEnabled, setFilterEnabled] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -112,6 +113,7 @@ export const TodoCapture = forwardRef<DomainViewHandle, { onManagement(): void; 
     discard,
   }));
   const groups = groupTodoTree(records, today);
+  const projectFilters = todoProjectFilterOptions([...groups.unfinished, ...groups.completed], domains);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [dragged, setDragged] = useState<string | null>(null);
   const dragOrigin = useRef<string | null>(null);
@@ -127,7 +129,7 @@ export const TodoCapture = forwardRef<DomainViewHandle, { onManagement(): void; 
   }
   function visible(nodes: TodoNode[]): TodoNode[] {
     if (filterEnabled) return filterTodoTree(nodes, filter, today,
-      deadlineEnabled ? { start: deadlineStart, end: deadlineEnd, field: timeField } : undefined, keyword);
+      deadlineEnabled ? { start: deadlineStart, end: deadlineEnd, field: timeField } : undefined, keyword, projectFilter);
     const hidden = new Set<string>();
     return nodes.filter(node => {
       if (node.parentId && (hidden.has(node.parentId) || collapsed.has(node.parentId))) {
@@ -186,6 +188,7 @@ export const TodoCapture = forwardRef<DomainViewHandle, { onManagement(): void; 
       {filterOpen && <fieldset>
         <legend>筛选策略</legend>
         <label><input type="checkbox" checked={filterEnabled} onChange={event => setFilterEnabled(event.target.checked)} />启用筛选</label>
+        <label>关联项目<select value={projectFilter} onChange={event => setProjectFilter(event.target.value)}><option value="">全部项目</option><option value="none">未关联</option>{projectFilters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         <label>关键字<input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="搜索内容或备注" /></label>
         <label>时间类型<select value={timeField} onChange={event => setTimeField(event.target.value as typeof timeField)}>
           <option value="createdAt">创建时间</option><option value="dueDate">截止时间</option><option value="completedAt">完成时间</option>
@@ -218,6 +221,6 @@ export const TodoCapture = forwardRef<DomainViewHandle, { onManagement(): void; 
     </section>
     </div>
     {!compact && !selected && <aside className="detail-placeholder"><div className="editorial-date">{new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", weekday: "short" }).format(new Date())}<span className="pixel-decoration" aria-hidden="true">✣</span></div><p className="editorial-motto">把想做的事<br/>变成正在发生的事。</p><div className="empty-detail"><span>↖</span><h2>每一件事，都有着落。</h2><p>选择一条待办，查看备注、<br/>截止日期与重复规则。</p></div></aside>}
-    {selected && <TodoDetails initialDelete={deleteRequested} records={records} canComplete={[...groups.unfinished,...groups.completed].find(n=>n.recordId===selected.recordId)?.canComplete ?? false} conflicted={conflictedIds.includes(selected.recordId)} ref={details} progress={progress} key={selected.recordId} snapshot={selected} today={today} onClose={closeDetails} onMissing={(recordId) => setRecords((current) => current.filter((record) => record.recordId !== recordId))} />}
+    {selected && <TodoDetails domains={domains} onProject={onProject} initialDelete={deleteRequested} records={records} canComplete={[...groups.unfinished,...groups.completed].find(n=>n.recordId===selected.recordId)?.canComplete ?? false} conflicted={conflictedIds.includes(selected.recordId)} ref={details} progress={progress} key={selected.recordId} snapshot={selected} today={today} onClose={closeDetails} onMissing={(recordId) => setRecords((current) => current.filter((record) => record.recordId !== recordId))} />}
   </section>;
 });

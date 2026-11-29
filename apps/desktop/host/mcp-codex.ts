@@ -38,7 +38,7 @@ export async function startCodexBroker(options: {
         const infos = states.flatMap(state => state.status === 'fulfilled' && state.value.domains ? [state.value] : []);
         const capabilities: Record<string, string[]> = {};
         for (const info of infos) for (const [id, actions] of Object.entries(info.capabilities ?? {})) capabilities[id] = [...new Set([...(capabilities[id] ?? []), ...(actions as string[])])];
-        result = { contentProtocol: 2, workspaces: spaces.map((space, index) => ({ workspaceId: space.workspace.workspaceId, name: space.workspace.name, available: states[index]?.status === 'fulfilled' })),
+        result = { contentProtocol: 2, todoProject: infos.some(info => info.todoProject === true), workspaces: spaces.map((space, index) => ({ workspaceId: space.workspace.workspaceId, name: space.workspace.name, available: states[index]?.status === 'fulfilled' })),
           domains: [...new Set(infos.flatMap(info => info.domains))], capabilities, authorizedDomains: ['*'], grant: { actions: MCP_ACTIONS } };
       } else {
         const space = input.workspaceId ? spaces.find(space => space.workspace.workspaceId === input.workspaceId) : spaces.length === 1 ? spaces[0] : undefined;

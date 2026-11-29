@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { canonical, NOTES_DOMAIN } from '@workspace/contracts';
-import { TODO_DOMAIN, type TodoCommand } from '@workspace/todo-list';
+import { isTodoProjectDomain, TODO_DOMAIN, type TodoCommand } from '@workspace/todo-list';
 import type { DomainEntry, JsonObject, LocalRecord } from '@workspace/contracts';
 const labels:Record<string,string>={title:'标题（选填）',text:'内容',notes:'备注',dueDate:'截止日期',repeatFrequency:'重复规则',repeatTarget:'每周期完成次数',kind:'条目类型',completed:'已完成'};
 export type TodoMove = Extract<TodoCommand, { kind: 'move' }>;
-export function RecordEditor({row,original,entry,busy,message,save,discard,protect,tools,todoRows}:{
+export function RecordEditor({row,original,entry,busy,message,save,discard,protect,tools,todoRows,domains,onProject}:{
   row: LocalRecord; original: JsonObject; entry: DomainEntry; busy: boolean; message: string;
   save: (value: JsonObject, move?: TodoMove) => Promise<boolean>; discard: () => Promise<boolean>;
+  domains?: readonly DomainEntry[]; onProject?: (id: string) => void;
   protect?: (value: JsonObject) => Promise<void>; tools?: ReactNode; todoRows?: readonly LocalRecord[];
 }) {
   const [value,setValue]=useState<JsonObject>({...row.payload});
@@ -63,6 +64,18 @@ export function RecordEditor({row,original,entry,busy,message,save,discard,prote
     return () => window.removeEventListener('android:back', close);
   });
   const todo=row.domainId===TODO_DOMAIN;
+  const projects = domains?.filter(item => !item.removed && isTodoProjectDomain(item.definition.domainId)) ?? [];
+  const options = projects.filter(item => item.enabled && item.programAvailable);
+  const linked = projects.find(item => item.definition.domainId === value.projectDomainId);
+  const projectLabel = linked ? linked.displayName ?? linked.definition.name : String(value.projectName ?? "");
+  function changeProject(name: string, id?: string) {
+    const next = { ...value };
+    delete next.projectDomainId;
+    delete next.projectName;
+    if (name) next.projectName = name;
+    if (id) next.projectDomainId = id;
+    change(next);
+  }
   const properties=entry.definition.schema.properties as Record<string,any>;
   const keys=row.domainId === NOTES_DOMAIN ? ['title','text'] : todo?['text','notes','dueDate','repeatFrequency','repeatTarget']:Object.keys(properties).filter(k=>!row.domainId.startsWith('preset.')||!['createdAt','completedAt'].includes(k));
   return createPortal(<div className="modal record-overlay">
@@ -83,6 +96,16 @@ export function RecordEditor({row,original,entry,busy,message,save,discard,prote
     if(key==='dueDate')return <label key={key}>{label}<input type="date" value={String(value[key]??'')} disabled={disabled} onChange={e=>change({...value,[key]:e.target.value})}/></label>;
     return <label key={key}>{label}<textarea required={row.domainId === NOTES_DOMAIN && key === "text"} value={String(value[key]??'')} disabled={disabled} onChange={e=>change({...value,[key]:e.target.value})}/></label>;
       })}
+      {todo && domains && <fieldset disabled={disabled}>
+        <legend>关联项目</legend>
+        {linked?.enabled && linked.programAvailable && onProject ? <button type="button" disabled={dirty} onClick={() => onProject(linked.definition.domainId)}>{projectLabel}</button> : value.projectDomainId && <p>{projectLabel}（项目不可用）</p>}
+        <label>手动输入项目名称<input value={value.projectDomainId ? "" : projectLabel} onChange={event => changeProject(event.target.value)} /></label>
+        <label>选择项目插件<select value={options.some(item => item.definition.domainId === value.projectDomainId) ? String(value.projectDomainId) : ""} onChange={event => {
+          const item = options.find(option => option.definition.domainId === event.target.value);
+          changeProject(item ? item.displayName ?? item.definition.name : "", item?.definition.domainId);
+        }}><option value="">不关联插件</option>{options.map(item => <option key={item.definition.domainId} value={item.definition.domainId}>{item.displayName ?? item.definition.name}</option>)}</select></label>
+        <button type="button" onClick={() => changeProject("")}>清空关联</button>
+      </fieldset>}
       {todoRows && <>
         <details className="prerequisite-picker" onToggle={event => {
           const details = event.currentTarget;

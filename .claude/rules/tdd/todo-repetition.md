@@ -34,3 +34,7 @@ MCP 查询保留原始 `value/revision` 作为编辑依据，并额外返回 `ef
 ## 异常处理与测试
 
 不兼容声明升级拒绝；重复设置非法不提交；缺程序及冲突保留原材料。测试锚点：todo-repetition.test.ts、domains.test.ts、todo-progress.test.ts、todo-tree.test.ts 及真实窗口验收。快照携带原始字段，周期投影在恢复后继续按保存时区计算。
+
+## 待办关联项目
+
+待办声明新增可选 projectName 和 projectDomainId，沿用兼容声明升级。关联操作原子设置或清除两个字段，同步冲突按同一属性处理。客户端在当前空间目录按 projectDomainId 解析项目模板实例，名称用目录值优先，缺失时回退至保存值。Windows 通过 DomainManager 的导航保护进入插件，Android 在详情无未保存修改时从内容页切换插件。
