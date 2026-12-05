@@ -4,6 +4,7 @@ import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readdi
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { APPLICATION_ID, CREATE_SCHEMA, SCHEMA_VERSION } from "../sqlite/schema.js";
+import { decodeImageChunk, verifyImageRows } from "../sqlite/todo-image-database.js";
 import { captureSnapshot } from "../sqlite/snapshot-database.js";
 import { decodeArchive, encodeArchive, type WorkspaceArchive } from "./workspace-archive.js";
 
@@ -27,11 +28,12 @@ function programAvailable(id: string): boolean {
 function fill(db: DatabaseSync): void {
   const snapshot = archive.snapshot;
   if (!Number.isSafeInteger(snapshot.revisionFloor) || snapshot.revisionFloor < 0) throw new Error("统一进度边界无效。");
-  if (snapshot.schemaVersion !== SCHEMA_VERSION) throw new Error("核心存储版本不兼容。");
+  if (![5, SCHEMA_VERSION].includes(snapshot.schemaVersion)) throw new Error("核心存储版本不兼容。");
   const names = snapshot.source === "local"
     ? ["pending_operations", "local_records", "replica_progress", "replica_cursors", "operation_delivery", "retained_conflicts", "mcp_requests", "mcp_calls"]
     : ["authority_versions", "authority_receipts", "retained_conflicts", "mcp_requests", "mcp_calls"];
   names.push("grant_definitions");
+  if (snapshot.tables.todo_images || snapshot.tables.todo_image_chunks) names.push("todo_images", "todo_image_chunks");
   if (Object.keys(snapshot.tables).length !== names.length || Object.keys(snapshot.tables).some(name => !names.includes(name))) throw new Error("核心材料缺失或存在不支持的数据表。");
   db.exec("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
   try {
@@ -59,7 +61,7 @@ function fill(db: DatabaseSync): void {
             }
           }
         }
-        insert.run(...columns.map(column => row[column] as string | number | null));
+        insert.run(...columns.map(column => name === "todo_image_chunks" && column === "bytes" ? decodeImageChunk(row[column]) : row[column] as string | number | null));
       }
     }
     if (snapshot.source === "local") {
@@ -71,6 +73,7 @@ function fill(db: DatabaseSync): void {
         if (frozen.workspaceId !== row.workspace_id || frozen.authorityId !== archive.workspace.authorityId || frozen.domainId !== row.domain_id || frozen.recordId !== row.record_id || frozen.operationId !== row.operation_id) throw new Error("冻结操作身份不匹配。");
       }
     }
+    verifyImageRows(db, snapshot.workspaceId, snapshot.tables);
     // Program availability is a new host fact, never copied from the source.
     const domainRows = snapshot.source === "local" ? snapshot.tables.local_records! : snapshot.tables.authority_versions!;
     const domainIds = new Set(domainRows.map(row => row.domain_id === "system.domains" ? String(row.record_id) : String(row.domain_id)));

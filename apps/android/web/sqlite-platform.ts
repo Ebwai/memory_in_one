@@ -7,16 +7,29 @@ export interface PlatformBridge {
   rpc(id: string, action: string, source: string): void;
   ssh(action: string, config: string): string;
   credential(action: string, key: string, value: string): string;
+  imageChunk(ticket: string): string;
   file(id: string, action: string, body: string): void;
   request(url: string, method: string, token: string, body: string): string;
 }
 declare global { interface Window { AndroidPlatform: PlatformBridge } }
+function encodeBlob(bytes: Uint8Array) {
+  return { sqliteBlob: btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join('')) };
+}
+
+function decodeBlob(_key: string, value: unknown) {
+  if (value && typeof value === 'object' && 'sqliteBlob' in value && typeof value.sqliteBlob === 'string') {
+    return Uint8Array.from(atob(value.sqliteBlob), byte => byte.charCodeAt(0));
+  }
+  return value;
+}
+
 export class DatabaseSync {
   private transaction = false;
   get isTransaction() { return this.transaction; }
   constructor(private name: string, _options?: unknown) { this.name = name.split('/').pop()!.replace(/\.sqlite$/, ''); }
   private call(operation: string, sql: string, args: unknown[] = []): any {
-    const result = JSON.parse(window.AndroidPlatform.sql(this.name, operation, sql, JSON.stringify(args)));
+    const bindings = args.map(value => value instanceof Uint8Array ? encodeBlob(value) : value);
+    const result = JSON.parse(window.AndroidPlatform.sql(this.name, operation, sql, JSON.stringify(bindings)), decodeBlob);
     if (!result.ok) throw new Error(result.message ?? 'SQLite operation failed');
     return result.value;
   }

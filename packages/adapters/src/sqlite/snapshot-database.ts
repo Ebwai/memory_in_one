@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { JsonObject, WorkspaceSnapshot } from "@workspace/contracts";
+import { captureImageRows } from "./todo-image-database.js";
 import { SCHEMA_VERSION } from "./schema.js";
 
 // Explicit allowlist: credentials, live grants, host programs and ordinary editor input
@@ -34,6 +35,7 @@ export function captureSnapshot(db: DatabaseSync, workspaceId: string, source: "
       const sequences = new Set(tables.pending_operations!.map(row => row.sequence));
       if (tables.local_records!.some(row => !sequences.has(row.last_sequence)) || tables.operation_delivery.some(row => row.parent_sequence !== null && !sequences.has(row.parent_sequence))) throw new Error("Broken local relationships");
     }
+    captureImageRows(db, workspaceId, tables);
     // Parsing every JSON column detects unreadable material without dropping any row.
     for (const rows of Object.values(tables)) for (const row of rows) for (const [key, value] of Object.entries(row)) {
       if (key.endsWith("_json") && value !== null) JSON.parse(String(value));

@@ -25,7 +25,8 @@ export function useTodoProgress(onResult: (result: DomainResponse) => void) {
       onResult(result);
       if (result.save?.status === "saved-local") {
         attempts.current.delete(id);
-        update(id, { phase: "saved", message: (attempt.command.kind === "delete" ? "删除已保存在本机，待同步。" : "修改已保存在本机，待同步。") + (result.message ?? "") });
+        update(id, { phase: "saved", message: (attempt.command.kind === "delete" ? "删除已保存在本机，待同步。" :
+          attempt.command.kind === "images" ? "已存本机 · 图片待同步" : "修改已保存在本机，待同步。") + (result.message ?? "") });
         return { saved: true, ...(result.record !== undefined ? { record: result.record } : {}) };
       }
       const uncertain = result.save?.status !== "not-saved";

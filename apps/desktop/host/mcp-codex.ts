@@ -25,7 +25,7 @@ export async function startCodexBroker(options: {
       let length = 0;
       for await (const chunk of request) {
         length += Buffer.byteLength(chunk);
-        if (length > 8 * 1024 * 1024) throw new Error('请求过大。');
+        if (length > (request.url === '/v1/mcp/image-add' ? 28 : 8) * 1024 * 1024) throw new Error('请求过大。');
         chunks.push(Buffer.from(chunk));
       }
       const input = JSON.parse(Buffer.concat(chunks).toString('utf8')) as JsonObject;
@@ -38,7 +38,7 @@ export async function startCodexBroker(options: {
         const infos = states.flatMap(state => state.status === 'fulfilled' && state.value.domains ? [state.value] : []);
         const capabilities: Record<string, string[]> = {};
         for (const info of infos) for (const [id, actions] of Object.entries(info.capabilities ?? {})) capabilities[id] = [...new Set([...(capabilities[id] ?? []), ...(actions as string[])])];
-        result = { contentProtocol: 2, todoProject: infos.some(info => info.todoProject === true), workspaces: spaces.map((space, index) => ({ workspaceId: space.workspace.workspaceId, name: space.workspace.name, available: states[index]?.status === 'fulfilled' })),
+        result = { contentProtocol: 2, todoProject: infos.some(info => info.todoProject === true), todoImages: infos.some(info => info.todoImages === true), workspaces: spaces.map((space, index) => ({ workspaceId: space.workspace.workspaceId, name: space.workspace.name, available: states[index]?.status === 'fulfilled' })),
           domains: [...new Set(infos.flatMap(info => info.domains))], capabilities, authorizedDomains: ['*'], grant: { actions: MCP_ACTIONS } };
       } else {
         const space = input.workspaceId ? spaces.find(space => space.workspace.workspaceId === input.workspaceId) : spaces.length === 1 ? spaces[0] : undefined;

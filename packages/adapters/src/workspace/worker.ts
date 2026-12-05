@@ -15,7 +15,7 @@ function inspect(path: string): WorkspaceIdentity | null {
   try {
     db.exec("PRAGMA busy_timeout = 5000;");
     if (db.prepare("PRAGMA application_id").get()?.application_id !== APPLICATION_ID ||
-      ![1, 2, 3, SCHEMA_VERSION].includes(Number(db.prepare("PRAGMA user_version").get()?.user_version))) throw new Error("Unrecognized database");
+      ![1, 2, 3, 4, 5, SCHEMA_VERSION].includes(Number(db.prepare("PRAGMA user_version").get()?.user_version))) throw new Error("Unrecognized database");
     const row = db.prepare("SELECT workspace_id, authority_id, name, creation_id, created_at FROM workspace_identity WHERE singleton = 1").get();
     if (!row) throw new Error("Incomplete workspace");
     return { workspaceId: String(row.workspace_id), authorityId: String(row.authority_id), name: String(row.name),

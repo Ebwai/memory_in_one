@@ -5,6 +5,7 @@ import { canonical, LocalStoreError } from "@workspace/contracts";
 import type { AuthorityVersion, ContentValue, Delivery, LocalRecord, PreparedChange, RecordScope, ReplicationCommand, RetainedConflict, UploadRequest, UploadResult } from "@workspace/contracts";
 import type { LocalDatabase } from "./database.js";
 
+import { getImageChunk, getImageInfo, readTodoImage, writeTodoImage } from "./todo-image-database.js";
 import { captureSnapshot } from "./snapshot-database.js";
 
 import { authorityState, requireAuthorityWrite } from "./authority-lifecycle.js";
@@ -98,6 +99,10 @@ private inventory(workspaceId: string, source: "authority" | "local"): unknown {
 
   execute(command: ReplicationCommand): unknown {
     switch (command.method) {
+      case "image-write": return this.transaction(() => writeTodoImage(this.db, command));
+      case "image-read": return this.transaction(() => readTodoImage(this.db, command.workspaceId, command.imageId), true);
+      case "image-info": return getImageInfo(this.db, command.workspaceId, command.imageId);
+      case "image-chunk": return getImageChunk(this.db, command.workspaceId, command.imageId, command.offset);
       case "local-batch": return this.transaction(() => {
         const first = command.changes[0];
         if (!first || new Set(command.changes.map(c => c.recordId)).size !== command.changes.length ||

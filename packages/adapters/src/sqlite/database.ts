@@ -7,7 +7,7 @@ import { dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { LocalStoreError } from "@workspace/contracts";
 import type { CommitGuard, DomainScope, JsonObject, LocalRecord, OperationReference, PendingOperation, PreparedChange, RecordScope } from "@workspace/contracts";
-import { APPLICATION_ID, CREATE_SCHEMA, CREATE_CONFLICT_SCHEMA, CREATE_REPLICATION_SCHEMA, CREATE_EDITOR_SCHEMA, CREATE_MCP_SCHEMA, SCHEMA_VERSION } from "./schema.js";
+import { APPLICATION_ID, CREATE_SCHEMA, CREATE_CONFLICT_SCHEMA, CREATE_REPLICATION_SCHEMA, CREATE_EDITOR_SCHEMA, CREATE_MCP_SCHEMA, CREATE_IMAGE_SCHEMA, SCHEMA_VERSION } from "./schema.js";
 
 export interface DatabaseOptions {
   readonly databasePath: string;
@@ -36,7 +36,7 @@ export class LocalDatabase {
           this.db.exec("ROLLBACK");
           throw error;
         }
-      } else if ((version === 1 || version === 2 || version === 3 || version === 4) && applicationId === APPLICATION_ID && !options.readOnly) {
+      } else if ((version === 1 || version === 2 || version === 3 || version === 4 || version === 5) && applicationId === APPLICATION_ID && !options.readOnly) {
         this.db.exec("BEGIN IMMEDIATE");
         try {
           const locked = this.db.prepare("PRAGMA user_version").get()?.user_version;
@@ -52,6 +52,7 @@ export class LocalDatabase {
             
           }
           if (Number(locked) < 5) this.db.exec(CREATE_MCP_SCHEMA);
+          if (Number(locked) < 6) this.db.exec(CREATE_IMAGE_SCHEMA);
           this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
           this.db.exec("COMMIT");
         } catch (error) { this.db.exec("ROLLBACK"); throw error; }
@@ -101,6 +102,12 @@ export class LocalDatabase {
         if ((current?.localSequence ?? null) !== expectedSequence) throw new LocalStoreError("operation-mismatch");
       }
       const before = this.readRecord(change);
+      if (change.domainId === "builtin.todo" && change.payloadJson) {
+        const requested = JSON.parse(change.payloadJson).imageIds as string[] | undefined;
+        const saved = new Set((before?.payload?.imageIds ?? []) as string[]);
+        const available = this.db.prepare("SELECT 1 FROM todo_images WHERE workspace_id=? AND image_id=?");
+        if (requested?.some(id => !saved.has(id) && !available.get(change.workspaceId, id))) throw new LocalStoreError("not-saved");
+      }
       const inserted = this.db.prepare(`INSERT INTO pending_operations
         (workspace_id, domain_id, record_id, operation_id, kind, payload_json) VALUES (?, ?, ?, ?, ?, ?)`)
         .run(change.workspaceId, change.domainId, change.recordId, change.operationId, change.kind, change.payloadJson);

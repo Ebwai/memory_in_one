@@ -1,5 +1,6 @@
 import type { JsonObject } from "@workspace/contracts";
 import { isCalendarDate } from "./review.js";
+import { todoImageIds } from "./images.js";
 
 import { currentTodo, repeatPeriod } from "./repetition.js";
 import type { RepeatFrequency } from "./repetition.js";
@@ -9,6 +10,7 @@ export function isTodoProjectDomain(id: string): boolean {
 
 export type TodoCommand = { readonly kind: "project"; readonly name: string; readonly domainId?: string }
   | { readonly kind: "notes"; readonly notes: string }
+  | { readonly kind: "images"; readonly imageIds: readonly string[]; readonly notes?: string }
   | { readonly kind: "repeat"; readonly frequency: RepeatFrequency | null; readonly target: number; readonly timezone: string }
   | { readonly kind: "text"; readonly text: string } | { readonly kind: "date"; readonly dueDate: string | null }
   | { readonly kind: "prerequisite"; readonly recordId: string | null }
@@ -34,6 +36,11 @@ export function prepareTodoMutation(payload: JsonObject, raw: unknown, at: strin
   if (command.kind === "notes") {
     if (typeof command.notes !== "string") throw new Error("备注必须是文本。");
     return { kind: "put", payload: { ...payload, notes: command.notes } };
+  }
+  if (command.kind === "images") {
+    if (command.notes !== undefined && typeof command.notes !== "string") throw new Error("备注必须是文本。");
+    return { kind: "put", payload: { ...payload, imageIds: todoImageIds(command.imageIds),
+      ...(command.notes === undefined ? {} : { notes: command.notes }) } };
   }
   if (command.kind === "repeat") {
     const next = { ...payload };

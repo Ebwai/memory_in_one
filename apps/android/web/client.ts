@@ -3,14 +3,17 @@ declare global { interface Window { WorkspaceNative: NativeStorage } }
 import { AndroidStore } from './replica-store';
 import { DatabaseSync } from './sqlite-platform';
 import { DomainRegistry, LocalContentService, CollectionContentService, SyncEngine, ConflictService, McpAccess, confirmMigrationBoundary } from '@workspace/core';
-import { todoDefinition, TODO_DOMAIN, prepareTodo, prepareTodoTree, todoConflictPolicy } from '@workspace/todo-list';
+import { todoDefinition, TODO_DOMAIN, prepareTodo, prepareTodoTree, todoConflictPolicy, todoImageIds, validateTodoImage } from '@workspace/todo-list';
 import { NOTES_DOMAIN, isPresetDomain, validatePresetRecord, presetDefinition, matchesPreset, canonical, type WorkspaceIdentity, type ExtensionDefinition, type DomainRegistration, type JsonObject, type ResolutionChoice } from '@workspace/contracts';
 import { validateExtensionRecord, parseExtension } from '@workspace/extension-sdk';
+import { refreshTodoImageCache, syncTodoImages, type TodoImageRemote } from '../../../packages/adapters/src/connection/todo-image-sync';
 import { HttpSyncRemote } from '../../../packages/adapters/src/connection/http-sync';
 import { HttpWorkspaceLocation } from '../../../packages/adapters/src/workspace/http-location';
 import { localAuthority } from './local-authority';
 import { file } from './files';
 import type { WorkspaceSnapshot } from '@workspace/contracts';
+import { decodeImageChunk, verifyImageRows } from "../../../packages/adapters/src/sqlite/todo-image-database.js";
+
 export interface Archive { workspace: WorkspaceIdentity; location: string; snapshot: WorkspaceSnapshot }
 export interface Profile { identity: WorkspaceIdentity; endpoint: string; key: string; replica: string; authorityPath?: string }
 class Programs {
@@ -95,11 +98,25 @@ export class Client {
   }
   private get workspaceId() { if (!this.current) throw new Error('请先选择空间。'); return this.current.identity.workspaceId; }
   rows(domainId: string) { return this.store.listRecords({ workspaceId: this.workspaceId, domainId }); }
-  async addTodo(text: string, parentId?: string) {
+  async writeTodoImage(workspaceId: string, mime: string, bytes: Uint8Array) {
+    const store = this.store;
+    if (workspaceId !== this.workspaceId) throw new Error("待办所属空间已切换。");
+    validateTodoImage(mime, bytes);
+    const hash = await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes));
+    const id = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+    await store.writeTodoImage(workspaceId, id, mime, bytes);
+    return id;
+  }
+  readTodoImage(workspaceId: string, id: string) {
+    if (workspaceId !== this.workspaceId) throw new Error("待办所属空间已切换。");
+    return this.store.readTodoImage(workspaceId, id);
+  }
+  async addTodo(text: string, parentId?: string, draft?: { id: string; payload: JsonObject }) {
     const content = await this.registry.contentStore(TODO_DOMAIN);
-    const payload = prepareTodo(text, new Date().toISOString());
+    const payload = prepareTodo(text, typeof draft?.payload.createdAt === "string" ? draft.payload.createdAt : new Date().toISOString());
+    if (draft) Object.assign(payload, { notes: String(draft.payload.notes ?? ""), imageIds: todoImageIds(draft.payload.imageIds) });
     if (parentId) { const row = await content.readRecord({ workspaceId: this.workspaceId, domainId: TODO_DOMAIN, recordId: parentId }); if (!row?.payload || row.deleted || row.payload.completed) throw new Error('父事项不可添加子待办，请先恢复父事项。'); payload.parentId = parentId; }
-    const result = await new LocalContentService(content).save({ workspaceId: this.workspaceId, domainId: TODO_DOMAIN, recordId: crypto.randomUUID(), operationId: crypto.randomUUID(), kind: 'put', payload });
+    const result = await new LocalContentService(content).save({ workspaceId: this.workspaceId, domainId: TODO_DOMAIN, recordId: draft?.id ?? crypto.randomUUID(), operationId: draft?.id ?? crypto.randomUUID(), kind: 'put', payload });
     if (result.status !== 'saved-local') throw new Error(result.message ?? '保存结果待核对。');
   }
   async todo(recordId: string, command: import('@workspace/todo-list').TodoCommand) {
@@ -119,14 +136,16 @@ export class Client {
     const content = await this.registry.contentStore(TODO_DOMAIN), scope={workspaceId:this.workspaceId,domainId:TODO_DOMAIN,recordId};
     const before=await content.readRecord(scope);if(!before||before.deleted||before.localSequence!==baseSequence)throw new Error('编辑依据已变化，请保留输入并核对。');
     const previous=before.payload!;
+    const imagesChanged = canonical(todoImageIds(payload.imageIds)) !== canonical(todoImageIds(previous.imageIds));
     const projectChanged = payload.projectName !== previous.projectName || payload.projectDomainId !== previous.projectDomainId;
-    if(!projectChanged && !move && (payload.prerequisiteId ?? null) === (previous.prerequisiteId ?? null) && String(payload.text??'')===String(previous.text??'')&&String(payload.notes??'')===String(previous.notes??'')&&(payload.dueDate||null)===(previous.dueDate||null)&&(payload.repeatFrequency||null)===(previous.repeatFrequency||null)&&(!payload.repeatFrequency||Number(payload.repeatTarget??1)===Number(previous.repeatTarget??1))){await this.store.clearEditor(scope);return;}
+    if(!projectChanged && !imagesChanged && !move && (payload.prerequisiteId ?? null) === (previous.prerequisiteId ?? null) && String(payload.text??'')===String(previous.text??'')&&String(payload.notes??'')===String(previous.notes??'')&&(payload.dueDate||null)===(previous.dueDate||null)&&(payload.repeatFrequency||null)===(previous.repeatFrequency||null)&&(!payload.repeatFrequency||Number(payload.repeatTarget??1)===Number(previous.repeatTarget??1))){await this.store.clearEditor(scope);return;}
     const at=new Date().toISOString(), operationId=crypto.randomUUID();
     const result=await new CollectionContentService(content).mutate({...scope,operationId},baseSequence,window.AndroidPlatform.hash(canonical({payload,at,move:move??null})),original=>{
       let working=[...original];
       const apply=(command:import('@workspace/todo-list').TodoCommand)=>{const changes=prepareTodoTree(working,recordId,command,at);working=working.map(row=>{const change=changes.find(c=>c.recordId===row.recordId);return change?{...row,payload:change.value,deleted:change.value===null}:row;});};
       apply({kind:'text',text:String(payload.text??'')});
       apply({kind:'notes',notes:String(payload.notes??'')});
+      if (imagesChanged) apply({ kind: 'images', imageIds: todoImageIds(payload.imageIds) });
       if (projectChanged) apply({ kind: 'project', name: String(payload.projectName ?? ''), domainId: typeof payload.projectDomainId === 'string' ? payload.projectDomainId : undefined });
       apply({kind:'date',dueDate:payload.dueDate?String(payload.dueDate):null});
       const old=original.find(row=>row.recordId===recordId)?.payload;
@@ -164,13 +183,20 @@ export class Client {
       const credential = profile.endpoint ? JSON.parse(window.AndroidPlatform.credential('load', profile.key, '')) : null;
       if (profile.endpoint && !credential?.ok) throw new Error('请重新接入以恢复凭据。');
       const deviceId = profile.endpoint ? window.AndroidPlatform.syncDeviceId() : '';
-      const remote = profile.endpoint ? new HttpSyncRemote(profile.endpoint, credential.value, deviceId ? { id: deviceId, name: 'Android' } : undefined) : (await localAuthority(profile.identity, this.programs, profile.authorityPath)).remote;
+      const authority = profile.endpoint ? null : await localAuthority(profile.identity, this.programs, profile.authorityPath);
+      const server = profile.endpoint ? new HttpSyncRemote(profile.endpoint, credential.value, deviceId ? { id: deviceId, name: 'Android' } : undefined) : null;
+      const pictures: TodoImageRemote = server ?? {
+        putImage: (identity, id, image) => authority!.store.writeTodoImage(identity.workspaceId, id, image.mime, image.bytes),
+        getImage: (identity, id) => authority!.store.readTodoImage(identity.workspaceId, id),
+      };
+      const remote = syncTodoImages(server ?? authority!.remote, pictures, store, profile.identity);
       const registrations = await store.listRecords({ workspaceId: profile.identity.workspaceId, domainId: 'system.domains' });
       await store.recoverFrozen(profile.identity.workspaceId);
-      const errors = await new SyncEngine(profile.identity, store, remote, domainId => domainId === TODO_DOMAIN ? todoConflictPolicy : domainId === 'system.domains' ? { attributes: { enabled: ['enabled','removed'], name: ['displayName'], program: ['definition','fingerprint'] }, validate: () => undefined } : (() => {
+      const syncErrors = await new SyncEngine(profile.identity, store, remote, domainId => domainId === TODO_DOMAIN ? todoConflictPolicy : domainId === 'system.domains' ? { attributes: { enabled: ['enabled','removed'], name: ['displayName'], program: ['definition','fingerprint'] }, validate: () => undefined } : (() => {
         const registration = registrations.find(row => row.recordId === domainId)?.payload as unknown as DomainRegistration | undefined;
         return registration ? { attributes: {}, validate: value => { if (value !== null) validateExtensionRecord(registration.definition, value); } } : undefined;
       })()).run();
+      const errors = [...syncErrors, ...await refreshTodoImageCache(pictures, store, profile.identity)];
       for (const row of await store.listRecords({ workspaceId: profile.identity.workspaceId, domainId: 'system.domains' })) { const entry = row.payload as unknown as DomainRegistration | null; if (!row.deleted && entry && matchesPreset(entry.definition)) await this.programs.stage(entry.definition); }
       await this.upgradeTodoDefinition();
       const notes = (await this.registry.list()).find(entry => entry.definition.domainId === NOTES_DOMAIN);
@@ -246,7 +272,7 @@ export class Client {
     const envelope = JSON.parse(await file('open'));
     if (envelope.format!=='personal-workspace-archive'||envelope.version!==1||envelope.algorithm!=='sha256'||typeof envelope.payload!=='string'||window.AndroidPlatform.hash(envelope.payload)!==envelope.checksum) throw new Error('备份格式不兼容或完整性校验失败。');
     const archive = JSON.parse(envelope.payload) as Archive, snapshot=archive.snapshot;
-    if (!archive.workspace?.workspaceId || !archive.workspace.authorityId || snapshot?.format!=='workspace-snapshot'||snapshot.version!==1||snapshot.schemaVersion!==5||snapshot.workspaceId!==archive.workspace.workspaceId||!['local','authority'].includes(snapshot.source)||!Number.isSafeInteger(snapshot.revisionFloor)||snapshot.revisionFloor<0) throw new Error('备份身份或存储版本不兼容。');
+    if (!archive.workspace?.workspaceId || !archive.workspace.authorityId || snapshot?.format!=='workspace-snapshot'||snapshot.version!==1||![5,6].includes(snapshot.schemaVersion)||snapshot.workspaceId!==archive.workspace.workspaceId||!['local','authority'].includes(snapshot.source)||!Number.isSafeInteger(snapshot.revisionFloor)||snapshot.revisionFloor<0) throw new Error('备份身份或存储版本不兼容。');
     return archive;
   }
   async restoreBackup(archive: Archive) {
@@ -257,6 +283,7 @@ export class Client {
     const db=new DatabaseSync(authorityPath??replica);
     const snapshot=archive.snapshot;
     const names=snapshot.source==='local'?['pending_operations','local_records','replica_progress','replica_cursors','operation_delivery','retained_conflicts','mcp_requests','mcp_calls','grant_definitions']:['authority_versions','authority_receipts','retained_conflicts','mcp_requests','mcp_calls','grant_definitions'];
+    if (snapshot.tables.todo_images || snapshot.tables.todo_image_chunks) names.push("todo_images", "todo_image_chunks");
     if(Object.keys(snapshot.tables).length!==names.length||Object.keys(snapshot.tables).some(n=>!names.includes(n)))throw new Error('备份材料不完整。');
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -267,9 +294,10 @@ export class Client {
         for(const row of rows){
           if(Object.keys(row).length!==columns.length||columns.some((c:string)=>!Object.hasOwn(row,c))||(name!=='operation_delivery'&&row.workspace_id!==snapshot.workspaceId))throw new Error('备份字段或空间归属不匹配。');
           for(const [key,value] of Object.entries(row)){if(value!==null&&typeof value!=='string'&&!(typeof value==='number'&&Number.isSafeInteger(value)))throw new Error('备份含不支持的数据值。');if(key.endsWith('_json')&&value!==null)JSON.parse(String(value));}
-          db.prepare('INSERT INTO '+table+' ('+columns.join(',')+') VALUES ('+columns.map(()=>'?').join(',')+')').run(...columns.map((c:string)=>row[c]));
+          db.prepare('INSERT INTO '+table+' ('+columns.join(',')+') VALUES ('+columns.map(()=>'?').join(',')+')').run(...columns.map((c:string)=>name==="todo_image_chunks" && c==="bytes" ? decodeImageChunk(row[c]) : row[c]));
         }
       }
+      verifyImageRows(db, snapshot.workspaceId, snapshot.tables);
       if(db.prepare('PRAGMA foreign_key_check').all().length)throw new Error('备份引用不完整。');
       if(snapshot.source==='local'&&db.prepare('SELECT 1 FROM pending_operations p LEFT JOIN operation_delivery d ON p.sequence=d.sequence WHERE d.sequence IS NULL LIMIT 1').get())throw new Error('缺少原操作接续材料。');
       if(authorityPath){db.exec('CREATE TABLE workspace_restore (singleton INTEGER PRIMARY KEY CHECK(singleton=1),archive_json TEXT NOT NULL)');db.prepare('INSERT INTO workspace_restore VALUES(1,?)').run(JSON.stringify({source:snapshot.source,authorityState:snapshot.authorityState}));}
@@ -278,6 +306,12 @@ export class Client {
       db.exec('COMMIT');
     }catch(e){db.exec('ROLLBACK');throw e;}
     if(snapshot.source==='authority'){
+      const imageStore = await AndroidStore.open({databasePath: authorityPath!});
+      for (const row of snapshot.tables.todo_images ?? []) {
+        const id = String(row.image_id);
+        const image = await imageStore.readTodoImage(snapshot.workspaceId, id);
+        if (image) await store.writeTodoImage(snapshot.workspaceId, id, image.mime, image.bytes);
+      }
       const latest=new Map<string,any>();
       for(const row of snapshot.tables.authority_versions??[])latest.set(String(row.domain_id)+'/'+String(row.record_id),row);
       for(const row of latest.values())await store.importVersion({workspaceId:archive.workspace.workspaceId,domainId:row.domain_id,recordId:row.record_id,revision:row.revision,value:JSON.parse(row.value_json),changed:JSON.parse(row.changed_json)},null,snapshot.revisionFloor,false);

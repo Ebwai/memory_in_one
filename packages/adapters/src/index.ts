@@ -8,4 +8,4 @@ export type { WorkspaceArchive } from "./archive/workspace-archive.js";
 export { SqliteLocalStore } from "./sqlite/local-store.js";
 export { SqliteWorkspaceAuthority } from "./workspace/authority.js";
 export { HttpWorkspaceLocation, workspaceServiceUrl } from "./workspace/http-location.js";
-
+export { refreshTodoImageCache, syncTodoImages } from "./connection/todo-image-sync.js";

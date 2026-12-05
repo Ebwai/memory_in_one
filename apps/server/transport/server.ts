@@ -32,17 +32,22 @@ export async function startWorkspaceServer(options: { directory: string; token: 
     try {
       if (request.method === "POST" && request.url === "/v1/sync/capabilities") { request.resume(); reply(200, { atomicProtocol: 1 }); return; }
       if (request.method === "GET" && request.url === "/v1/identity") { reply(200, await authority.inspect()); return; }
-      if (request.method !== "POST" || (!mcp && !["/v1/initialize", "/v1/sync/upload", "/v1/sync/pull", "/v1/sync/topology"].includes(request.url ?? ""))) { request.resume(); reply(404, { error: "Unavailable endpoint" }); return; }
+      const imageMethod = (["image-info", "image-put", "image-chunk"] as const).find(method => request.url === "/v1/sync/" + method);
+      if (request.method !== "POST" || (!mcp && !imageMethod && !["/v1/initialize", "/v1/sync/upload", "/v1/sync/pull", "/v1/sync/topology"].includes(request.url ?? ""))) { request.resume(); reply(404, { error: "Unavailable endpoint" }); return; }
       const chunks: Buffer[] = [];
       let length = 0;
       for await (const chunk of request) {
         chunks.push(Buffer.from(chunk));
         length += Buffer.byteLength(chunk);
-        if (length > (request.url === "/v1/initialize" ? 32768 : 8 * 1024 * 1024)) { reply(413, { status: "rejected", reason: "invalid-input", message: "创建请求过大。" }); return; }
+        if (length > (request.url === "/v1/initialize" ? 32768 : (imageMethod === "image-put" || request.url === "/v1/mcp/image-add") ? 28 * 1024 * 1024 : 8 * 1024 * 1024)) { reply(413, { status: "rejected", reason: "invalid-input", message: "创建请求过大。" }); return; }
       }
       let input: unknown;
       try { input = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
       catch { reply(400, { status: "rejected", reason: "invalid-input", message: "创建请求无法识别。" }); return; }
+      if (imageMethod) {
+        reply(200, await new WorkspaceSync(options.directory).image(imageMethod, input as import("@workspace/contracts").JsonObject));
+        return;
+      }
       if (mcp) {
         try { reply(200, await new WorkspaceMcp(options.directory).execute(owner, (request.headers.authorization ?? "").slice(7), request.url!.slice("/v1/mcp/".length), input as import("@workspace/contracts").JsonObject)); }
         catch (error) {

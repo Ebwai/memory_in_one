@@ -11,11 +11,12 @@ export type { TodoCommand } from "./progression.js";
 export { currentTodo, currentTodoRows, repeatPeriod } from "./repetition.js";
 export type { RepeatFrequency } from "./repetition.js";
 export { isTodoProjectDomain } from "./progression.js";
+export { TODO_IMAGE_ID, TODO_IMAGE_LIMIT, TODO_IMAGE_MAX_BYTES, TODO_IMAGE_TYPES, todoImageIds, validateTodoImage } from "./images.js";
 export const TODO_DOMAIN = "builtin.todo";
 export const todoDefinition: ExtensionDefinition = {
-  format: 1, domainId: TODO_DOMAIN, name: "待办", version: "1.3.0", hostApi: 1, dataVersion: 1, access: "own-domain",
+  format: 1, domainId: TODO_DOMAIN, name: "待办", version: "1.3.7", hostApi: 1, dataVersion: 1, access: "own-domain",
   schema: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", additionalProperties: false,
-    properties: { text: { type: "string" }, createdAt: { type: "string" }, completed: { type: "boolean" }, notes: { type: "string" }, projectName: { type: "string" }, projectDomainId: { type: "string" }, prerequisiteId: { type: "string" }, dueDate: { type: "string" }, completedAt: { type: "string" }, parentId: { type: "string" }, order: { type: "number" }, repeatFrequency: { type: "string" }, repeatTarget: { type: "number" }, repeatCount: { type: "number" }, repeatPeriod: { type: "string" }, repeatTimezone: { type: "string" }, repeatLastAt: { type: "string" } }, required: ["text", "createdAt", "completed"] },
+    properties: { imageIds: { type: "array", maxItems: 9, uniqueItems: true, items: { type: "string", pattern: "^[a-f0-9]{64}$" } }, text: { type: "string" }, createdAt: { type: "string" }, completed: { type: "boolean" }, notes: { type: "string" }, projectName: { type: "string" }, projectDomainId: { type: "string" }, prerequisiteId: { type: "string" }, dueDate: { type: "string" }, completedAt: { type: "string" }, parentId: { type: "string" }, order: { type: "number" }, repeatFrequency: { type: "string" }, repeatTarget: { type: "number" }, repeatCount: { type: "number" }, repeatPeriod: { type: "string" }, repeatTimezone: { type: "string" }, repeatLastAt: { type: "string" } }, required: ["text", "createdAt", "completed"] },
   view: { titleField: "text", fields: ["text"] }, actions: ["create"],
 };
 export function prepareTodo(text: unknown, createdAt: string): JsonObject {

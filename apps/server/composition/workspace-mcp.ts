@@ -9,6 +9,7 @@ import { SqliteLocalStore, SqliteWorkspaceAuthority } from "@workspace/adapters"
 import { DOMAIN_REGISTRY, McpAccess, McpQueries, McpOperations, AuthorityService, describeExportScope, prepareDomainRegistration, prepareDomainEnabled } from "@workspace/core";
 import { type JsonObject, type McpGrant } from "@workspace/contracts";
 import { WorkspaceSync } from "./workspace-sync.js";
+import { TODO_IMAGE_ID, TODO_IMAGE_MAX_BYTES, todoImageIds, validateTodoImage } from "@workspace/todo-list";
 
 export class WorkspaceMcp {
   constructor(private readonly directory: string) {}
@@ -56,6 +57,37 @@ export class WorkspaceMcp {
         if (domainId === DOMAIN_REGISTRY) throw new Error("内部登记不属于内容查询。");
         return new WorkspaceSync(this.directory).handler(store, identity.workspaceId, domainId);
       };
+      const imageOperation = ["image-add", "image-get", "image-remove"].includes(method);
+      if (imageOperation) {
+        if (input.workspaceId !== undefined && input.workspaceId !== identity.workspaceId) throw new Error("工作空间不匹配。");
+        access.require(grant, TODO_DOMAIN, method === "image-get" ? "read" : "update");
+        await available(TODO_DOMAIN);
+        const recordId = input.recordId;
+        if (typeof recordId !== "string" || !recordId) throw new Error("请提供待办 ID。");
+        let imageId = input.imageId;
+        if (method === "image-add") {
+          if (typeof input.mimeType !== "string" || typeof input.data !== "string" ||
+              input.data.length > Math.ceil(TODO_IMAGE_MAX_BYTES / 3) * 4) throw new Error("图片材料无效或超过 20 MB。");
+          if (typeof input.operationId !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(input.operationId) ||
+              !Number.isSafeInteger(input.revision) || Number(input.revision) < 1) throw new Error("请提供原版本和调用身份。");
+          const bytes = Buffer.from(input.data, "base64");
+          if (bytes.toString("base64") !== input.data) throw new Error("请提供标准 Base64 图片数据。");
+          validateTodoImage(input.mimeType, bytes);
+          imageId = createHash("sha256").update(bytes).digest("hex");
+          await store.writeTodoImage(identity.workspaceId, imageId, input.mimeType, bytes);
+        }
+        if (typeof imageId !== "string" || !TODO_IMAGE_ID.test(imageId)) throw new Error("无效的图片 ID。");
+        if (method === "image-get") {
+          const record = await store.authorityRead({workspaceId: identity.workspaceId, domainId: TODO_DOMAIN, recordId});
+          if (!todoImageIds(record?.value?.imageIds).includes(imageId)) throw new Error("当前待办没有关联此图片。");
+          const image = await store.readTodoImage(identity.workspaceId, imageId);
+          if (!image) throw new Error("图片暂不可用。");
+          return { status: "ok", recordId, imageId, mimeType: image.mime, data: Buffer.from(image.bytes).toString("base64") };
+        }
+        input = { domainId: TODO_DOMAIN, action: "update", mode: method, imageId, recordId,
+          revision: input.revision ?? null, operationId: input.operationId ?? null };
+        method = "write";
+      }
       if (method === "directory") {
         if (!grant.actions.includes("directory")) throw new Error("未授予领域管理查询。");
         const records = await store.authorityList(identity.workspaceId, DOMAIN_REGISTRY);
@@ -107,7 +139,15 @@ export class WorkspaceMcp {
           let value: ContentValue;
           let batch: UploadRequest[] | undefined;
           if (domainId === TODO_DOMAIN) {
-            if (action === "create" || action === "update" && raw.mode !== undefined) {
+            if (action === "update" && (raw.mode === "image-add" || raw.mode === "image-remove")) {
+              if (!imageOperation) throw new Error("请使用专用待办图片工具。");
+              if (current?.revision !== base?.revision) throw new Error("事项进度已变化，请重新查询。");
+              const id = raw.imageId;
+              if (typeof id !== "string" || !TODO_IMAGE_ID.test(id)) throw new Error("无效的图片 ID。");
+              const ids = todoImageIds(base?.value?.imageIds);
+              if (raw.mode === "image-add" && !await store.todoImageInfo(identity.workspaceId, id)) throw new Error("图片尚未保存。");
+              value = { ...base!.value!, imageIds: todoImageIds(raw.mode === "image-add" ? [...new Set([...ids, id])] : ids.filter(item => item !== id)) };
+            } else if (action === "create" || action === "update" && raw.mode !== undefined) {
               const modes: Record<string, string[]> = { text: ["text"], notes: ["notes"], project: ["project"], prerequisite: ["prerequisiteId"], date: ["dueDate"], repeat: ["frequency", "target", "timezone"], completion: ["completed"], all: ["text", "notes", "project", "prerequisiteId", "dueDate", "frequency", "target", "timezone", "completed"] };
               if (raw.dueDate !== undefined) access.require(grant, domainId, "date");
               if (raw.completed === true || action === "update" && raw.completed === false) access.require(grant, domainId, raw.completed ? "complete" : "restore");
@@ -228,7 +268,7 @@ export class WorkspaceMcp {
           const r = await store.authorityRead({ workspaceId: identity.workspaceId, domainId: DOMAIN_REGISTRY, recordId: id });
           capabilities[id] = id === TODO_DOMAIN ? ["create", "update", "date", "complete", "restore", "delete"] : (r?.value as unknown as DomainRegistration).definition.actions;
         }
-        return { contentProtocol: 2, todoProject: true, workspace: identity, grant: { name: grant.name, actions: grant.actions }, authorizedDomains: grant.domains, domains, capabilities };
+        return { contentProtocol: 2, todoProject: true, todoImages: true, workspace: identity, grant: { name: grant.name, actions: grant.actions }, authorizedDomains: grant.domains, domains, capabilities };
       }
       throw new Error("工具不可用。");
     } finally { await store.close(); }

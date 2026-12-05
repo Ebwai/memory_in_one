@@ -20,6 +20,7 @@ Architecture 基线已于 2026-10-25 经用户确认。当前实现 N01–N70，
 |---|---|---|
 | [待办拖动与递归目标](../.claude/rules/tdd/todo-tree.md) | [核心](../.claude/rules/architecture/core.md)、[共享包](../.claude/rules/architecture/packages.md)、[桌面](../.claude/rules/architecture/desktop.md) | 待办优先顺序调整、待办归属调整、待办层级回看、父子完成约束及子树删除（N63–N70） |
 | [本机保存事务与重启恢复](../.claude/rules/tdd/local-persistence.md) | [核心](../.claude/rules/architecture/core.md)、[适配器](../.claude/rules/architecture/adapters.md) | [本机内容持久保存](prd/公共机制/统一进度保障/可靠保存与结果确认/本机内容持久保存/本机内容持久保存.md) |
+| [待办图片本机保存](../.claude/rules/tdd/todo-images-local.md) | [架构](Architecture.md) | v1.3.7 待办图片导入、草稿保护、原子保存、跨设备传输、重启和备份恢复 |
 | [操作幂等与结果核对](../.claude/rules/tdd/local-operation-recovery.md) | [核心](../.claude/rules/architecture/core.md)、[适配器](../.claude/rules/architecture/adapters.md) | [重复提交与结果恢复](prd/公共机制/统一进度保障/可靠保存与结果确认/重复提交与结果恢复/重复提交与结果恢复.md) |
 | [当前改动的状态投影](../.claude/rules/tdd/save-status.md) | [共享 UI](../.claude/rules/architecture/packages.md)、[桌面入口](../.claude/rules/architecture/desktop.md) | [保存与同步状态呈现](prd/公共机制/统一进度保障/可靠保存与结果确认/保存与同步状态呈现/保存与同步状态呈现.md) |
 | [共享保存闭环整合](../.claude/rules/tdd/reliable-save.md) | [核心](../.claude/rules/architecture/core.md)、[桌面入口](../.claude/rules/architecture/desktop.md) | [可靠保存与结果确认](prd/公共机制/统一进度保障/可靠保存与结果确认/可靠保存与结果确认.md) |

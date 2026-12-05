@@ -1,7 +1,7 @@
 import { ConflictPanel } from "./conflict-panel.js";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { DomainEntry, LocalRecord } from "@workspace/contracts";
-import { filterTodoTree, todoProjectFilterOptions, groupTodoTree, prepareTodo } from "@workspace/todo-list";
+import { filterTodoTree, todoProjectFilterOptions, groupTodoTree, prepareTodo, todoImageIds } from "@workspace/todo-list";
 import type { TodoNode } from "@workspace/todo-list";
 import type { DomainResponse } from "../bridge/workspace-contracts.js";
 import { useTodoProgress } from "./use-todo-progress.js";
@@ -161,6 +161,10 @@ export const TodoCapture = forwardRef<DomainViewHandle, { domains: readonly Doma
         aria-expanded={!collapsed.has(display.recordId)} onClick={()=>setCollapsed(previous=>{const next=new Set(previous);if(next.has(display.recordId))next.delete(display.recordId);else next.add(display.recordId);return next;})}>{collapsed.has(display.recordId)?"▸":"▾"}</button>}
       <input type="checkbox" aria-label={display.status === "completed" ? "已完成任务" : display.status === "unknown" ? "任务状态待核对" : "未完成任务"} checked={display.status === "completed"} title={!display.canComplete && display.status !== "completed" ? "请先完成所有子待办" : undefined} disabled={conflictedIds.includes(display.recordId) || display.status === "unknown" || progress.locked(display.recordId) || (display.status !== "completed" && !display.canComplete)} onChange={() => { const record = records.find((item) => item.recordId === display.recordId); if (record) void progress.mutate(record, { kind: "complete", completed: display.status !== "completed" }); }} />
       <div><button className="todo-open" disabled={conflictedIds.includes(display.recordId)} onClick={(event) => { const found = records.find((record) => record.recordId === display.recordId); if (found) { origin.current = event.currentTarget; setDeleteRequested(false); setSelected(found); } }}>{display.text}</button>
+        {(() => {
+          const count = todoImageIds(records.find(record => record.recordId === display.recordId)?.payload?.imageIds).length;
+          return count > 0 && <small>图片 {count}</small>;
+        })()}
         {display.repeatFrequency && <div role="progressbar" aria-label="本周期完成进度" aria-valuemin={0} aria-valuemax={display.repeatTarget} aria-valuenow={display.repeatCount} title={display.repeatCount + "/" + display.repeatTarget} style={{display:"flex",gap:2,height:4,marginTop:5,width:"100%",minWidth:100}}>{Array.from({length:display.repeatTarget},(_,index)=><span key={index} style={{flex:1,minWidth:0,background:index<display.repeatCount?"#111111":"#e5e5e5",borderRadius:1}} />)}</div>}
         {display.repeatFrequency && <small>{display.repeatCount}/{display.repeatTarget}</small>}
         {display.dateLabel && <span className={display.dateLabel.startsWith("已逾期") ? "todo-date overdue" : "todo-date"}>{display.dateLabel}</span>}

@@ -1,5 +1,6 @@
-import { todoSubtree, todoSubtreeBasis } from "@workspace/todo-list";
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { TodoImages } from "@workspace/ui";
+import { TODO_IMAGE_LIMIT, TODO_IMAGE_MAX_BYTES, todoImageIds, todoSubtree, todoSubtreeBasis } from "@workspace/todo-list";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { DomainEntry, LocalRecord } from "@workspace/contracts";
 import type { DomainViewHandle } from "./domain-view.js";
 import type { ProgressResult, useTodoProgress } from "./use-todo-progress.js";
@@ -12,6 +13,61 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
   const [record, setRecord] = useState(snapshot);
   const [phase, setPhase] = useState<"loading" | "ready" | "missing" | "error">(progress.locked(snapshot.recordId) ? "ready" : "loading");
   const [message, setMessage] = useState("");
+  const [imageDraft, setImageDraft] = useState<string[]>();
+  const [imageBusy, setImageBusy] = useState(false);
+  const imageIds = imageDraft ?? todoImageIds(record.payload?.imageIds);
+  const readImage = useCallback(async (imageId: string, retry?: boolean) => {
+    if (retry) await window.workspaceSetup.sync("now");
+    const result = await window.workspaceSetup.domains({ action: "todo-image-read", workspaceId: snapshot.workspaceId, imageId });
+    if (!result.ok) throw new Error(result.message);
+    return result.image ?? null;
+  }, [snapshot.workspaceId]);
+  async function addImages(files: readonly File[]) {
+    if (locked || imageBusy) return;
+    setImageBusy(true);
+    const next = [...imageIds];
+    let failures = 0, skipped = 0;
+    try {
+      for (const file of files) {
+        if (next.length >= TODO_IMAGE_LIMIT) { skipped++; continue; }
+        try {
+          if (file.size > TODO_IMAGE_MAX_BYTES) throw new Error("图片超过 20 MB。");
+          const decoded = await createImageBitmap(file, { resizeWidth: 32, resizeHeight: 32 });
+          decoded.close();
+          const result = await window.workspaceSetup.domains({ action: "todo-image-write", workspaceId: snapshot.workspaceId, mime: file.type,
+            bytes: new Uint8Array(await file.arrayBuffer()) });
+          if (!result.ok || !result.imageId) throw new Error("无法读取图片。");
+          if (!next.includes(result.imageId)) next.push(result.imageId);
+        } catch { failures++; }
+      }
+      if (active.current) {
+        if (next.length !== imageIds.length) setImageDraft(next);
+        setMessage([failures ? `${failures} 张图片无法添加，请检查格式和大小。` : "", skipped ? `已达 9 张上限，跳过 ${skipped} 张。` : ""].filter(Boolean).join(" "));
+      }
+    } finally { if (active.current) setImageBusy(false); }
+  }
+  async function saveImages(): Promise<boolean> {
+    if (!imageDraft) return true;
+    if (imageBusy || conflicted) return false;
+    const textSave = savingEditor.current;
+    if (textSave ? !await textSave : editor && editor.kind !== "notes" && !await saveEditor()) return false;
+    await editorQueue.current;
+    if (progress.locked(snapshot.recordId)) return false;
+    const latest = await window.workspaceSetup.domains({ action: "todo-detail", recordId: snapshot.recordId });
+    if (!latest.ok || !latest.record) return false;
+    if (JSON.stringify(todoImageIds(latest.record.payload?.imageIds)) !== JSON.stringify(todoImageIds(record.payload?.imageIds))) {
+      setMessage("待办图片已在其他设备修改，请先核对。"); return false;
+    }
+    if (editor?.kind === "notes" && editor.base.localSequence !== latest.record.localSequence &&
+        latest.record.payload?.notes !== editor.value && latest.record.payload?.notes !== editor.base.payload?.notes) {
+      setMessage("待办备注已在其他设备修改，请先核对。"); return false;
+    }
+    const result = await progress.mutate(latest.record, { kind: "images", imageIds: imageDraft,
+      ...(editor?.kind === "notes" ? { notes: editor.value } : {}) });
+    accept(result);
+    if (result.saved) setImageDraft(undefined);
+    return result.saved;
+  }
   const [editor, setEditor] = useState<{ kind: "text" | "date" | "notes" | "repeat" | "project"; base: LocalRecord; value: string } | null>(() => {
     const pending = progress.pending(snapshot.recordId);
     if (pending?.command.kind === "text") return { kind: "text", base: pending.record, value: pending.command.text };
@@ -24,7 +80,7 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
   const [deleting, setDeleting] = useState<LocalRecord | null>(() => { const pending = progress.pending(snapshot.recordId); return initialDelete ? snapshot : pending?.command.kind === "delete" ? pending.record : null; });
   const [deleteScope, setDeleteScope] = useState<{basis:string;count:number} | null>(() => initialDelete ? { basis: todoSubtreeBasis(records, snapshot.recordId), count: todoSubtree(records, snapshot.recordId).length - 1 } : null);
   const editing = useRef(false);
-  editing.current = !!editor || !!deleting;
+  editing.current = !!editor || !!deleting || !!imageDraft || imageBusy;
   const close = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   const dateField = useRef<HTMLInputElement>(null);
@@ -36,7 +92,7 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
   const editorEpoch = useRef(0);
   const savingEditor = useRef<Promise<boolean> | null>(null);
   const state = progress.states.get(snapshot.recordId);
-  async function requestClose() { if (progress.states.get(snapshot.recordId)?.phase === "saving") return; if (progress.states.get(snapshot.recordId)?.phase === "uncertain") { onClose(); return; } if (editor && !await saveEditor()) return; await editorQueue.current; await window.workspaceSetup.domains({ action: "editor-clear", recordId: snapshot.recordId }); setDeleting(null); onClose(); }
+  async function requestClose() { if (progress.states.get(snapshot.recordId)?.phase === "saving") return; if (progress.states.get(snapshot.recordId)?.phase === "uncertain") { onClose(); return; } if (imageBusy || (imageDraft ? !await saveImages() : editor && !await saveEditor())) return; await editorQueue.current; await window.workspaceSetup.domains({ action: "editor-clear", recordId: snapshot.recordId }); setDeleting(null); onClose(); }
   async function refresh() {
     if (reading.current || editing.current || progress.locked(snapshot.recordId)) return;
     reading.current = true;
@@ -45,7 +101,13 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
       if (!active.current || editing.current || startingEditor.current) return;
       if (!result.ok) { setPhase("error"); setMessage("无法读取最新本机信息，以下保留此前可确认内容。" + result.message); }
       else if (result.record === null) { setPhase("missing"); onMissing(snapshot.recordId); }
-      else if (result.record?.recordId === snapshot.recordId) { setRecord(result.record); setPhase("ready"); setMessage(""); }
+      else if (result.record?.recordId === snapshot.recordId) {
+        setRecord(result.record); setPhase("ready"); setMessage("");
+        if (result.draft?.baseSequence === result.record.localSequence && result.draft.value.imageIds !== undefined) {
+          const images = todoImageIds(result.draft.value.imageIds);
+          if (JSON.stringify(images) !== JSON.stringify(todoImageIds(result.record.payload?.imageIds))) setImageDraft(images);
+        }
+      }
       else { setPhase("error"); setMessage("读取信息不完整，以下保留此前可确认内容。"); }
     } catch { if (active.current) { setPhase("error"); setMessage("无法读取最新本机信息，以下保留此前可确认内容。"); } }
     finally { reading.current = false; }
@@ -54,7 +116,10 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
     if (!active.current) return;
     if (result.record === null) { setPhase("missing"); onMissing(snapshot.recordId); }
     else if (result.record) { setRecord(result.record); setPhase("ready"); }
-    if (result.saved) { setEditor(null); setDeleting(null); setMessage("");  }
+    if (result.saved) {
+      if (imageDraft && result.record?.payload && JSON.stringify(todoImageIds(result.record.payload.imageIds)) === JSON.stringify(imageDraft)) setImageDraft(undefined);
+      setEditor(null); setDeleting(null); setMessage("");
+    }
   }
   async function beginEditor(kind: "text" | "date" | "notes" | "repeat" | "project") {
     if (conflicted || deleting || startingEditor.current || editor?.kind === kind) return;
@@ -76,24 +141,28 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
     finally { startingEditor.current = false; }
   }
   useEffect(() => {
-    if (!editor) return;
-    const value = { ...editor.base.payload };
-    if (editor.kind === "notes") value.notes = editor.value;
-    else if (editor.kind === "repeat" || editor.kind === "project") {
+    if (!editor && !imageDraft) return;
+    const base = editor?.base ?? record;
+    const value = { ...base.payload };
+    if (imageDraft) value.imageIds = imageDraft;
+    if (editor?.kind === "notes") value.notes = editor.value;
+    else if (editor?.kind === "repeat" || editor?.kind === "project") {
       try { const mutation = prepareTodoMutation(value, { ...JSON.parse(editor.value), kind: editor.kind }, new Date().toISOString()); if (mutation.kind === "put") { for (const key of Object.keys(value)) delete value[key]; Object.assign(value, mutation.payload); } } catch { /* Keep draft even while a number is being edited. */ }
     }
-    else if (editor.kind === "text") value.text = editor.value;
-    else if (editor.value) value.dueDate = editor.value;
-    else delete value.dueDate;
+    else if (editor?.kind === "text") value.text = editor.value;
+    else if (editor?.kind === "date") {
+      if (editor.value) value.dueDate = editor.value;
+      else delete value.dueDate;
+    }
     editorQueue.current = editorQueue.current.then(async () => {
       try {
-        const result = await window.workspaceSetup.domains({ action: "editor-save", recordId: snapshot.recordId, baseSequence: editor.base.localSequence,
+        const result = await window.workspaceSetup.domains({ action: "editor-save", recordId: snapshot.recordId, baseSequence: base.localSequence,
           operationId: crypto.randomUUID(), draft: value });
         if (!result.ok && active.current) setMessage("编辑保护暂不能确认，当前输入保留。" + result.message);
         return result.ok;
       } catch { if (active.current) setMessage("编辑保护暂不能确认，当前输入保留。"); return false; }
     });
-  }, [editor]);
+  }, [editor, imageDraft, record]);
   function saveEditor(): Promise<boolean> {
     if (savingEditor.current) return savingEditor.current;
     const saving = commitEditor(); savingEditor.current = saving;
@@ -115,9 +184,9 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
     const result = await progress.mutate(editor.base, command); accept(result); return result.saved;
   }
   useImperativeHandle(ref, () => ({
-    dirty: !!editor || progress.locked(snapshot.recordId),
-    save: saveEditor,
-    discard: async () => { if (progress.locked(snapshot.recordId)) return false; await editorQueue.current; const result = await window.workspaceSetup.domains({ action: "editor-clear", recordId: snapshot.recordId }); if (!result.ok) return false; setEditor(null); setDeleting(null); return true; },
+    dirty: !!editor || !!imageDraft || imageBusy || progress.locked(snapshot.recordId),
+    save: () => imageDraft ? saveImages() : saveEditor(),
+    discard: async () => { if (progress.locked(snapshot.recordId)) return false; await editorQueue.current; const result = await window.workspaceSetup.domains({ action: "editor-clear", recordId: snapshot.recordId }); if (!result.ok) return false; setEditor(null); setDeleting(null); setImageDraft(undefined); return true; },
   }));
   useEffect(() => {
     active.current = true; close.current?.focus(); void refresh();
@@ -126,7 +195,7 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
     return () => { active.current = false; window.removeEventListener("workspace:replica-updated", resume); window.removeEventListener("focus", resume); document.removeEventListener("visibilitychange", resume); };
   }, [snapshot.recordId]);
   function cancelEditor() { if (progress.locked(snapshot.recordId)) return; ++editorEpoch.current; setEditor(null); setMessage(""); void editorQueue.current.then(() => window.workspaceSetup.domains({ action: "editor-clear", recordId: snapshot.recordId })); }
-  function fieldEditor() { if (!editor) return null; return (<div data-testid="todo-editor" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) void saveEditor(); }} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelEditor(); } if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229 && editor?.kind !== "repeat" && editor?.kind !== "project") { event.preventDefault(); void saveEditor(); } }}>
+  function fieldEditor() { if (!editor) return null; return (<div data-testid="todo-editor" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null) && !(editor.kind === "notes" && imageDraft)) void saveEditor(); }} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelEditor(); } if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229 && editor?.kind !== "repeat" && editor?.kind !== "project") { event.preventDefault(); void saveEditor(); } }}>
 
         {editor.kind === "project" ? <><label>手动输入项目名称<input autoFocus disabled={locked} value={JSON.parse(editor.value).domainId ? "" : JSON.parse(editor.value).name} onChange={event => setEditor({ ...editor, value: JSON.stringify({ name: event.target.value }) })} /></label><label>选择项目插件<select disabled={locked} value={projectOptions.some(item => item.definition.domainId === JSON.parse(editor.value).domainId) ? JSON.parse(editor.value).domainId : ""} onChange={event => { const item = projectOptions.find(option => option.definition.domainId === event.target.value); setEditor({ ...editor, value: JSON.stringify(item ? { domainId: item.definition.domainId, name: item.displayName ?? item.definition.name } : { name: "" }) }); }}><option value="">不关联插件</option>{projectOptions.map(item => <option key={item.definition.domainId} value={item.definition.domainId}>{item.displayName ?? item.definition.name}</option>)}</select></label><button disabled={locked} onClick={() => setEditor({ ...editor, value: JSON.stringify({ name: "" }) })}>清空关联</button><button disabled={locked} onClick={() => void saveEditor()}>保存关联</button></> : editor.kind === "repeat" ? (() => { const config = JSON.parse(editor.value); const update = (patch: object) => setEditor({...editor,value:JSON.stringify({...config,...patch})}); return <><label>刷新周期<select autoFocus aria-label="刷新周期" disabled={locked} value={config.frequency ?? ""} onChange={e=>update({frequency:e.target.value || null})}><option value="">不重复</option><option value="day">每天零点</option><option value="week">每周一零点</option><option value="month">每月一日零点</option></select></label><label>每周期次数<input aria-label="每周期次数" type="number" min={1} max={1000} step={1} disabled={locked || !config.frequency} value={config.target} onChange={e=>update({target:Number(e.target.value)})}/></label><p>调整重复设置后，本周期进度归零。按 {config.timezone} 时间刷新。</p></>; })() : editor.kind === "notes" ? <label>任务备注<textarea aria-label="任务备注" autoFocus value={editor.value} readOnly={locked} onChange={e=>setEditor({...editor,value:e.target.value})}/></label> : editor.kind === "text" ? <label>编辑任务内容<textarea aria-label="编辑任务内容" autoFocus value={editor.value} readOnly={locked} onChange={(event) => setEditor({ ...editor, value: event.target.value })} /></label>
 
@@ -161,7 +230,20 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
         {linkedProject?.enabled && linkedProject.programAvailable ? <button type="button" onClick={() => onProject(linkedProject)}>{projectName}</button> : <span>{projectName || "未设置"}{record.payload?.projectDomainId && "（项目不可用）"}</span>}
         <button type="button" disabled={locked || !!deleting} onClick={() => void beginEditor("project")}>设置关联项目</button>
       </div>}</div>
-      <div className="inspector-field"><h3>▧　备注</h3>{editor?.kind === "notes" ? fieldEditor() : <div className="inspector-value inspector-notes direct-edit" tabIndex={0} onDoubleClick={() => void beginEditor("notes")} onKeyDown={e => { if (e.key === "Enter") void beginEditor("notes"); }}>{display.notes || "双击添加备注…"}</div>}</div>
+      <div className="inspector-field" onPaste={event => {
+        const images = Array.from(event.clipboardData.items).filter(item => item.kind === "file" && item.type.startsWith("image/"))
+          .map(item => item.getAsFile()).filter((file): file is File => file !== null);
+        if (images.length && !locked && !imageBusy) { event.preventDefault(); void addImages(images); }
+      }}><h3>▧　备注</h3>{editor?.kind === "notes" ? fieldEditor() : <div className="inspector-value inspector-notes direct-edit" tabIndex={0} onDoubleClick={() => void beginEditor("notes")} onKeyDown={e => { if (e.key === "Enter") void beginEditor("notes"); }}>{display.notes || "双击添加备注…"}</div>}</div>
+      <TodoImages ids={imageIds} limit={TODO_IMAGE_LIMIT} disabled={locked || imageBusy}
+        read={readImage} add={addImages} onChange={setImageDraft} />
+      {imageBusy && <p role="status">正在读取图片</p>}
+      {imageDraft && <div><button type="button" disabled={locked || imageBusy} onClick={() => void saveImages()}>保存图片修改</button>
+        <button type="button" disabled={locked || imageBusy} onClick={() => {
+          setImageDraft(undefined);
+          if (!editor) editorQueue.current = editorQueue.current.then(async () =>
+            (await window.workspaceSetup.domains({ action: "editor-clear", recordId: snapshot.recordId })).ok);
+        }}>取消图片修改</button></div>}
       <div className="inspector-field">
         <details className="prerequisite-picker" onToggle={event => {
           const details = event.currentTarget;

@@ -3,7 +3,7 @@ import { validateExtensionRecord } from "@workspace/extension-sdk";
 import type { DomainRegistration } from "@workspace/contracts";
 import { ipcMain, powerMonitor } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
-import { FileExtensionPrograms, HttpSyncRemote, SqliteLocalStore } from "@workspace/adapters";
+import { FileExtensionPrograms, HttpSyncRemote, SqliteLocalStore, refreshTodoImageCache, syncTodoImages } from "@workspace/adapters";
 import { SyncEngine } from "@workspace/core";
 import { todoConflictPolicy, todoDefinition } from "@workspace/todo-list";
 import { join } from "node:path";
@@ -27,13 +27,14 @@ export function installSyncFeatures(check: (event: IpcMainInvokeEvent) => void, 
       store = await SqliteLocalStore.open({ databasePath: current.replicaPath });
       if (!recovered) { await store.recoverFrozen(current.workspace.workspaceId); recovered = true; }
       const registrations = await store.listRecords({ workspaceId: current.workspace.workspaceId, domainId: "system.domains" });
-      const engine = new SyncEngine(current.workspace, store, await remote(), (domain) => domain === "builtin.todo" ? todoConflictPolicy : domain === "system.domains" ? {
+      const server = await remote();
+      const engine = new SyncEngine(current.workspace, store, syncTodoImages(server, server, store, current.workspace), (domain) => domain === "builtin.todo" ? todoConflictPolicy : domain === "system.domains" ? {
         attributes: { enabled: ["enabled", "removed"], name: ["displayName"], program: ["definition", "fingerprint"] }, validate: () => undefined,
       } : (() => {
         const registration = registrations.find((entry) => entry.recordId === domain)?.payload as unknown as DomainRegistration | undefined;
         return registration ? { attributes: {}, validate: (value: import("@workspace/contracts").ContentValue) => { if (value !== null) validateExtensionRecord(registration.definition, value); } } : undefined;
       })());
-      const errors = await engine.run();
+      const errors = [...await engine.run(), ...await refreshTodoImageCache(server, store, current.workspace)];
       // This built-in program ships with the host. Acquiring registration never
       // installs or downloads a third-party extension on another device.
       const programs = new FileExtensionPrograms(join(base(), "programs", current.workspace.workspaceId));

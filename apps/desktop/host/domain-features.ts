@@ -8,7 +8,7 @@ import { LocalStoreError } from "@workspace/contracts";
 import { ipcMain } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
 import { join } from "node:path";
-import { todoDefinition, TODO_DOMAIN, prepareTodo, todoConflictPolicy } from "@workspace/todo-list";
+import { todoDefinition, TODO_DOMAIN, prepareTodo, todoConflictPolicy, validateTodoImage } from "@workspace/todo-list";
 import { ConflictService, LocalContentService, DomainRegistry } from "@workspace/core";
 import { FileExtensionPrograms, SqliteLocalStore } from "@workspace/adapters";
 import { parseExtension, validateExtensionRecord } from "@workspace/extension-sdk";
@@ -28,10 +28,20 @@ export function installDomainFeatures(check: (event: IpcMainInvokeEvent) => void
     let store: SqliteLocalStore | undefined;
     let writeAttempt = false;
     try {
-      const request = raw as { draft?: JsonObject; generation?: number; choice?: import("@workspace/contracts").ResolutionChoice; submitted?: boolean; action: string; source?: string; operationId?: string; domainId?: string; recordId?: string; text?: string; createdAt?: string; payload?: JsonObject; workspaceId?: string; baseSequence?: number; command?: unknown; at?: string };
+      const request = raw as { imageId?: string; mime?: string; bytes?: Uint8Array; draft?: JsonObject; generation?: number; choice?: import("@workspace/contracts").ResolutionChoice; submitted?: boolean; action: string; source?: string; operationId?: string; domainId?: string; recordId?: string; text?: string; createdAt?: string; payload?: JsonObject; workspaceId?: string; baseSequence?: number; command?: unknown; at?: string };
       if (!request || typeof request.action !== "string") throw new Error("无效的领域请求。");
       writeAttempt = ["todo-progress", "todo-create", "todo-recover", "save-record", "delete-record", "enable", "disable", "register", "conflict-choice"].includes(request.action);
       store = await SqliteLocalStore.open({ databasePath: binding.replicaPath });
+      if (request.action === "todo-image-write" || request.action === "todo-image-read") {
+        const workspaceId = binding.workspace.workspaceId;
+        if (request.workspaceId !== workspaceId) throw new Error("待办所属空间已切换。");
+        if (request.action === "todo-image-read") return { ok: true, image: await store.readTodoImage(workspaceId, request.imageId ?? "") };
+        if (!(request.bytes instanceof Uint8Array) || typeof request.mime !== "string") throw new Error("图片内容无效。");
+        validateTodoImage(request.mime, request.bytes);
+        const imageId = createHash("sha256").update(request.bytes).digest("hex");
+        await store.writeTodoImage(workspaceId, imageId, request.mime, request.bytes);
+        return { ok: true, imageId };
+      }
       const registry = new DomainRegistry(binding.workspace.workspaceId, store, new FileExtensionPrograms(join(base(), "programs", binding.workspace.workspaceId)), (definition) => definition.domainId !== TODO_DOMAIN && !isPresetDomain(definition.domainId));
       const builtin = (await registry.list()).find(entry => entry.definition.domainId === TODO_DOMAIN);
       if (builtin && builtin.definition.version !== todoDefinition.version) {
@@ -132,7 +142,8 @@ export function installDomainFeatures(check: (event: IpcMainInvokeEvent) => void
         if (typeof request.recordId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(request.recordId)) throw new Error("请选择有效的原任务。");
         const content = await registry.contentStore(TODO_DOMAIN);
         const found = await content.readRecord({ workspaceId: binding.workspace.workspaceId, domainId: TODO_DOMAIN, recordId: request.recordId });
-        return { ok: true, record: found && !found.deleted ? found : null };
+        const draft = found && !found.deleted ? await store.editor(found) : null;
+        return { ok: true, record: found && !found.deleted ? found : null, draft };
       }
       if (request.action === "todo-create" || request.action === "todo-recover") {
         if (typeof request.recordId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(request.recordId) ||

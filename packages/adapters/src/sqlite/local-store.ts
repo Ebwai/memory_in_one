@@ -119,6 +119,19 @@ async exportInventory(workspaceId: string, source: "authority" | "local"): Promi
 
   async authorityControl(workspaceId: string, authorityId: string, action: "status" | "stop" | "activate", isolated = false): Promise<{ state: "active" | "stopped" | "prepared"; workspaceId: string; authorityId: string }> { return this.replicate({ method: "authority-control", workspaceId, authorityId, action, isolated }); }
 
+  writeTodoImage(workspaceId: string, imageId: string, mime: string, bytes: Uint8Array): Promise<void> {
+    return this.replicate({ method: "image-write", workspaceId, imageId, mime, bytes });
+  }
+  readTodoImage(workspaceId: string, imageId: string): Promise<{ mime: string; bytes: Uint8Array } | null> {
+    return this.replicate({ method: "image-read", workspaceId, imageId });
+  }
+  todoImageInfo(workspaceId: string, imageId: string): Promise<{ mime: string; length: number } | null> {
+    return this.replicate({ method: "image-info", workspaceId, imageId });
+  }
+  todoImageChunk(workspaceId: string, imageId: string, offset: number): Promise<Uint8Array | null> {
+    return this.replicate({ method: "image-chunk", workspaceId, imageId, offset });
+  }
+
   private async replicate<T>(input: ReplicationCommand): Promise<T> { return await this.request({ method: "replication", input }) as T; }
   authorityRead(scope: SyncScope, revision?: number): Promise<AuthorityVersion | null> { return this.replicate({ method: "authority-read", scope, ...(revision === undefined ? {} : { revision }) }); }
   authorityChanges(scope: SyncScope, after: number): Promise<readonly string[]> { return this.replicate({ method: "authority-changes", scope, after }); }

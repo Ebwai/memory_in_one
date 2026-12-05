@@ -26,7 +26,7 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
     const args = request.params.arguments ?? {};
     if (Object.keys(args).some(k => !Object.hasOwn(tool.inputSchema.properties, k)) || tool.inputSchema.required.some(k => !Object.hasOwn(args, k))) throw new Error("工具参数无效或缺少必要依据。");
     const name = request.params.name;
-    if (name === "workspace_list" || /^(todo|note)_(create|update|delete|query)$/.test(name)) {
+    if (name === "workspace_list" || /^(todo|note)_(create|update|delete|query)$/.test(name) || /^todo_image_(add|get|remove)$/.test(name)) {
       if (name !== "workspace_list" && info.contentProtocol !== 2) throw new Error("统一位置需要升级到 v1.3.5，才能使用新版待办和随记工具。");
       const scoped = (method, input) => remote(method, { ...input, ...(args.workspaceId ? { workspaceId: args.workspaceId } : {}) });
       let result = name === "workspace_list" ? await remote("spaces") : await executeContent(scoped, name, args);
@@ -35,6 +35,9 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
         if (result.status === "pending-confirmation") result.confirmationUrl = new URL(result.confirmationPath, endpoint).href;
       }
       if (name === "workspace_list") await server.sendToolListChanged();
+      if (name === "todo_image_get" && result.status === "ok") {
+        return { content: [{ type: "image", data: result.data, mimeType: result.mimeType }] };
+      }
       return { content: [{ type: "text", text: JSON.stringify(result) }], isError: ["rejected", "failed", "conflict", "unconfirmed"].includes(result.status) };
     }
     const method = name.startsWith("workspace_") ? name.replace("_", "-") : name === "call_status" ? "status" : name === "content_list" ? "list" : name === "content_get" ? "get" : name === "domain_directory" ? "directory" : ["domain_install", "domain_remove"].includes(name) ? "program" : "write";

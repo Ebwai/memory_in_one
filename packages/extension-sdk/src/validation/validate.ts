@@ -47,6 +47,13 @@ export function validateExtensionRecord(definition: ExtensionDefinition, payload
   if (Object.keys(payload).some((key) => !Object.hasOwn(properties, key)) || required.some((key) => !Object.hasOwn(payload, key))) throw new Error("内容包含未知字段或缺少必填字段。");
   for (const [key, value] of Object.entries(payload)) {
     const rule = properties[key] as JsonObject;
+    if (definition.domainId === "builtin.todo" && rule?.type === "array" && key === "imageIds") {
+      if (!Array.isArray(value) || value.length > Number(rule.maxItems) || new Set(value).size !== value.length ||
+          value.some(id => typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id))) {
+        throw new Error("字段内容与扩展数据格式不符：" + key);
+      }
+      continue;
+    }
     if (!rule || typeof value !== rule.type || (typeof value === "number" && !Number.isFinite(value)) ||
       (typeof value === "string" && rule.maxLength !== undefined && value.length > Number(rule.maxLength)) ||
       (Array.isArray(rule.enum) && !rule.enum.includes(value))) throw new Error("字段内容与扩展数据格式不符：" + key);

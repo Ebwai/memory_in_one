@@ -66,6 +66,10 @@ export interface DomainHandler {
   validateCollection?(values: readonly { recordId: string; value: ContentValue }[], previous?: readonly { recordId: string; value: ContentValue }[]): void;
 }
 export type ReplicationCommand = { readonly method: "mcp"; readonly command: McpStorageCommand }
+  | { readonly method: "image-write"; readonly workspaceId: string; readonly imageId: string; readonly mime: string; readonly bytes: Uint8Array }
+  | { readonly method: "image-read"; readonly workspaceId: string; readonly imageId: string }
+  | { readonly method: "image-info"; readonly workspaceId: string; readonly imageId: string }
+  | { readonly method: "image-chunk"; readonly workspaceId: string; readonly imageId: string; readonly offset: number }
   | { readonly method: "local-batch"; readonly changes: readonly import("./local-persistence.js").PreparedChange[]; readonly basis: readonly import("./local-persistence.js").LocalRecord[]; readonly guard?: import("./local-persistence.js").CommitGuard }
   | { readonly method: "authority-batch"; readonly request: UploadRequest; readonly values: readonly UploadRequest[]; readonly basis: readonly AuthorityVersion[]; readonly guards: readonly AuthorityVersion[] }
   | { readonly method: "resolve-batch"; readonly conflict: import("./conflicts.js").RetainedConflict; readonly versions: readonly AuthorityVersion[]; readonly basis: readonly import("./local-persistence.js").LocalRecord[] }

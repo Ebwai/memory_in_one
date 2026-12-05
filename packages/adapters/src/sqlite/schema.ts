@@ -1,5 +1,5 @@
 export const APPLICATION_ID = 0x50575331;
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const CREATE_CONFLICT_SCHEMA = `
   CREATE TABLE retained_conflicts (
@@ -53,7 +53,21 @@ export const CREATE_MCP_SCHEMA = `
     call_json TEXT NOT NULL CHECK(json_valid(call_json)), PRIMARY KEY(workspace_id,operation_id)) STRICT;
 `;
 
-export const CREATE_SCHEMA = CREATE_MCP_SCHEMA + CREATE_CONFLICT_SCHEMA + CREATE_REPLICATION_SCHEMA + CREATE_EDITOR_SCHEMA + `
+export const CREATE_IMAGE_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS todo_images (
+    workspace_id TEXT NOT NULL, image_id TEXT NOT NULL, mime TEXT NOT NULL,
+    byte_length INTEGER NOT NULL CHECK(byte_length BETWEEN 1 AND 20000000),
+    PRIMARY KEY(workspace_id,image_id)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS todo_image_chunks (
+    workspace_id TEXT NOT NULL, image_id TEXT NOT NULL, position INTEGER NOT NULL CHECK(position >= 0),
+    bytes BLOB NOT NULL CHECK(length(bytes) BETWEEN 1 AND 262144),
+    PRIMARY KEY(workspace_id,image_id,position),
+    FOREIGN KEY(workspace_id,image_id) REFERENCES todo_images(workspace_id,image_id) ON DELETE CASCADE
+  ) STRICT;
+`;
+
+export const CREATE_SCHEMA = CREATE_IMAGE_SCHEMA + CREATE_MCP_SCHEMA + CREATE_CONFLICT_SCHEMA + CREATE_REPLICATION_SCHEMA + CREATE_EDITOR_SCHEMA + `
   CREATE TABLE pending_operations (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace_id TEXT NOT NULL CHECK(length(trim(workspace_id)) > 0),

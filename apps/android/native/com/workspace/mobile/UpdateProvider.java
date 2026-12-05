@@ -8,8 +8,12 @@ import java.io.*;
 /** A single verified APK; no directory or arbitrary file exposure. */
 public final class UpdateProvider extends ContentProvider {
   public boolean onCreate(){return true;}
-  public String getType(Uri uri){return "application/vnd.android.package-archive";}
+  public String getType(Uri uri){return "/camera".equals(uri.getPath()) ? "image/jpeg" : "application/vnd.android.package-archive";}
   public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
+    if ("/camera".equals(uri.getPath()) && ("w".equals(mode) || "wt".equals(mode) || "rw".equals(mode) || "rwt".equals(mode))) {
+      return ParcelFileDescriptor.open(new File(getContext().getCacheDir(), "todo-camera.jpg"),
+        ParcelFileDescriptor.MODE_WRITE_ONLY | ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_TRUNCATE);
+    }
     if(!"/apk".equals(uri.getPath())||!"r".equals(mode))throw new FileNotFoundException();
     return ParcelFileDescriptor.open(new File(getContext().getCacheDir(),"workspace-update.apk"),ParcelFileDescriptor.MODE_READ_ONLY);
   }

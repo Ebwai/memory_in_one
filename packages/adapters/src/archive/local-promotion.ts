@@ -1,5 +1,6 @@
 import { canonical, type AuthorityVersion, type JsonObject } from "@workspace/contracts";
 import type { WorkspaceArchive } from "./workspace-archive.js";
+import { snapshotImageIds } from "../sqlite/todo-image-database.js";
 
 /** Local recovery keeps unconfirmed operations in its original replica. Only
  * confirmed versions become authority facts; pending actions are never replayed here. */
@@ -35,5 +36,12 @@ export function authorityFromLocal(archive: WorkspaceArchive): WorkspaceArchive 
     const operation = operations.get(row.sequence);
     if (row.state === "acked" && row.request_json && row.result_json && operation) authority_receipts.push({ workspace_id: archive.workspace.workspaceId, operation_id: operation.operation_id!, request_json: String(row.request_json), result_json: JSON.stringify({ status: "accepted", version: JSON.parse(String(row.result_json)) }) });
   }
-  return { ...archive, snapshot: { ...archive.snapshot, source: "authority", authorityState: "prepared", tables: { authority_versions, authority_receipts, retained_conflicts: tables.retained_conflicts!, mcp_requests: tables.mcp_requests!, mcp_calls: tables.mcp_calls!, grant_definitions: tables.grant_definitions! } } };
+  const promoted: Record<string, readonly JsonObject[]> = { authority_versions, authority_receipts,
+    retained_conflicts: tables.retained_conflicts!, mcp_requests: tables.mcp_requests!, mcp_calls: tables.mcp_calls!, grant_definitions: tables.grant_definitions! };
+  const ids = snapshotImageIds(promoted);
+  if (ids.size) {
+    promoted.todo_images = (tables.todo_images ?? []).filter(row => ids.has(String(row.image_id)));
+    promoted.todo_image_chunks = (tables.todo_image_chunks ?? []).filter(row => ids.has(String(row.image_id)));
+  }
+  return { ...archive, snapshot: { ...archive.snapshot, source: "authority", authorityState: "prepared", tables: promoted } };
 }

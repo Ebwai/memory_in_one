@@ -2,6 +2,7 @@ package com.workspace.mobile;
 
 import android.content.Context;
 import android.database.Cursor;
+import android.util.Base64;
 import io.requery.android.database.sqlite.SQLiteDatabase;
 import io.requery.android.database.sqlite.SQLiteStatement;
 import android.webkit.JavascriptInterface;
@@ -71,7 +72,12 @@ public final class Platform {
           while (c.moveToNext()) {
             JSONObject row = new JSONObject();
             for (int i=0;i<c.getColumnCount();i++) {
-              Object item = c.isNull(i) ? JSONObject.NULL : c.getType(i)==Cursor.FIELD_TYPE_INTEGER ? c.getLong(i) : c.getType(i)==Cursor.FIELD_TYPE_FLOAT ? c.getDouble(i) : c.getString(i);
+              Object item;
+              if (c.getType(i) == Cursor.FIELD_TYPE_BLOB) {
+                item = new JSONObject().put("sqliteBlob", Base64.encodeToString(c.getBlob(i), Base64.NO_WRAP));
+              } else {
+                item = c.isNull(i) ? JSONObject.NULL : c.getType(i)==Cursor.FIELD_TYPE_INTEGER ? c.getLong(i) : c.getType(i)==Cursor.FIELD_TYPE_FLOAT ? c.getDouble(i) : c.getString(i);
+              }
               row.put(c.getColumnName(i), item);
             }
             rows.put(row);
@@ -83,6 +89,9 @@ public final class Platform {
           for (int i=0;i<args.length();i++) {
             Object item=args.get(i);
             if (item==JSONObject.NULL) s.bindNull(i+1);
+            else if (item instanceof JSONObject && ((JSONObject)item).has("sqliteBlob")) {
+              s.bindBlob(i+1, Base64.decode(((JSONObject)item).getString("sqliteBlob"), Base64.DEFAULT));
+            }
             else if (item instanceof Number) s.bindLong(i+1, ((Number)item).longValue());
             else s.bindString(i+1, String.valueOf(item));
           }
@@ -142,11 +151,100 @@ public final class Platform {
     } catch(Exception e){return error("系统凭据保护不可用，请重新接入。");}
   }
   private String fileId=null, fileAction=null, fileBody=null;
+  private final Map<String,SelectedImage> selectedImages = new LinkedHashMap<>();
+  private static final class SelectedImage {
+    final android.net.Uri uri;
+    final String type;
+    SelectedImage(android.net.Uri uri, String type) { this.uri = uri; this.type = type; }
+  }
+  private InputStream imageStream;
+  private String imageTicket;
+  private boolean cameraStream;
+  private int imageLength;
+  private static final android.net.Uri CAMERA_URI = android.net.Uri.parse("content://com.workspace.mobile.update/camera");
+  private void closeImage() {
+    if (imageStream != null) try { imageStream.close(); } catch (IOException ignored) {}
+    if (cameraStream) new File(context.getCacheDir(), "todo-camera.jpg").delete();
+    cameraStream = false;
+    imageStream = null; imageTicket = null; imageLength = 0;
+  }
+  private InputStream openImage(SelectedImage selected) throws IOException {
+    if (CAMERA_URI.equals(selected.uri)) {
+      cameraStream = true;
+      return new FileInputStream(new File(context.getCacheDir(), "todo-camera.jpg"));
+    }
+    if (!selected.type.equals("image/heic") && !selected.type.equals("image/heif")) {
+      return context.getContentResolver().openInputStream(selected.uri);
+    }
+    android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+    options.inJustDecodeBounds = true;
+    try (InputStream input = context.getContentResolver().openInputStream(selected.uri)) {
+      android.graphics.BitmapFactory.decodeStream(input, null, options);
+    }
+    if (options.outWidth < 1 || options.outHeight < 1) throw new IOException("设备无法读取此 HEIF 图片。");
+    options.inJustDecodeBounds = false;
+    options.inSampleSize = 1;
+    while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 4096) options.inSampleSize *= 2;
+    try (InputStream input = context.getContentResolver().openInputStream(selected.uri)) {
+      android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeStream(input, null, options);
+      if (bitmap == null) throw new IOException("设备无法读取此 HEIF 图片。");
+      try {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 94, bytes)) throw new IOException("图片转换未完成。");
+        return new ByteArrayInputStream(bytes.toByteArray());
+      } finally { bitmap.recycle(); }
+    }
+  }
+  @JavascriptInterface public synchronized String imageChunk(String ticket) {
+    try {
+      if (!ticket.equals(imageTicket)) {
+        closeImage();
+        SelectedImage selected = selectedImages.remove(ticket);
+        if (selected == null) return error("图片选择已失效。");
+        imageStream = openImage(selected);
+        if (imageStream == null) return error("图片不可读取。");
+        imageTicket = ticket;
+      }
+      byte[] bytes = new byte[256 * 1024];
+      int count = imageStream.read(bytes);
+      if (count < 0) { closeImage(); return new JSONObject().put("ok", true).put("value", "").toString(); }
+      imageLength += count;
+      if (imageLength > 20000000) throw new IOException("图片超过 20 MB。");
+      return new JSONObject().put("ok", true).put("value", Base64.encodeToString(bytes, 0, count, Base64.NO_WRAP)).toString();
+    } catch (Exception e) { closeImage(); return error(e.getMessage()); }
+  }
+  private void selectedImage(JSONArray output, android.net.Uri uri) throws JSONException {
+    if (uri == null || !"content".equals(uri.getScheme())) return;
+    String ticket = UUID.randomUUID().toString();
+    String type = CAMERA_URI.equals(uri) ? "image/jpeg" : context.getContentResolver().getType(uri);
+    if (type == null) type = "";
+    selectedImages.put(ticket, new SelectedImage(uri, type));
+    output.put(new JSONObject().put("ticket", ticket).put("mime", type.equals("image/heic") || type.equals("image/heif") ? "image/jpeg" : type));
+  }
   @JavascriptInterface public synchronized void file(String id,String action,String body) {
     if(fileId!=null){fileResult(id,false,"已有文件选择正在进行。");return;}
     fileId=id;fileAction=action;fileBody=body;
     ((android.app.Activity)context).runOnUiThread(()->{
       try {
+        if (action.equals("photos") || action.equals("camera")) {
+          android.app.Activity activity = (android.app.Activity)context;
+          android.content.Intent image;
+          if (action.equals("camera")) {
+            new File(context.getCacheDir(), "todo-camera.jpg").delete();
+            image = new android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+            image.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, CAMERA_URI);
+            image.setClipData(android.content.ClipData.newRawUri("photo", CAMERA_URI));
+            image.addFlags(android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+          } else {
+            image = new android.content.Intent("android.provider.action.PICK_IMAGES").setType("image/*");
+            image.putExtra("android.provider.extra.PICK_IMAGES_MAX", 9);
+            try { activity.startActivityForResult(image, 810); return; } catch (android.content.ActivityNotFoundException ignored) {}
+            image = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).setType("image/*");
+            image.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            image.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true);
+          }
+          activity.startActivityForResult(image, 810); return;
+        }
         android.content.Intent intent=new android.content.Intent(action.equals("save")?android.content.Intent.ACTION_CREATE_DOCUMENT:android.content.Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
         intent.setType(action.equals("install")?"application/vnd.android.package-archive":"application/json");
@@ -158,6 +256,16 @@ public final class Platform {
   synchronized void onActivityResult(int resultCode,android.content.Intent data) {
     if(fileId==null)return;String id=fileId;
     try {
+      if (fileAction.equals("photos") || fileAction.equals("camera")) {
+        if (resultCode != android.app.Activity.RESULT_OK) { fileResult(id, false, "已取消。"); return; }
+        closeImage(); selectedImages.clear();
+        JSONArray output = new JSONArray();
+        if (fileAction.equals("camera")) selectedImage(output, CAMERA_URI);
+        else if (data != null && data.getClipData() != null) {
+          for (int i = 0; i < Math.min(64, data.getClipData().getItemCount()); i++) selectedImage(output, data.getClipData().getItemAt(i).getUri());
+        } else if (data != null) selectedImage(output, data.getData());
+        fileResult(id, true, output.toString()); return;
+      }
       if(resultCode!=android.app.Activity.RESULT_OK||data==null||data.getData()==null){fileResult(id,false,"已取消。");return;}
       android.net.Uri uri=data.getData();
       if(fileAction.equals("save")){
@@ -178,5 +286,5 @@ public final class Platform {
     try{String payload=new JSONObject().put("id",id).put("ok",ok).put("value",value).toString();((MainActivity)context).emitFile(payload);}catch(Exception e){}
   }
   private String error(String message){try{return new JSONObject().put("ok",false).put("message",message).toString();}catch(Exception e){return "{\"ok\":false}";}}
-  synchronized void close(){io.shutdownNow();tunnel.close();for(SQLiteDatabase db:databases.values()) { if(db.inTransaction())db.endTransaction(); db.close(); }databases.clear();}
+  synchronized void close(){closeImage();selectedImages.clear();io.shutdownNow();tunnel.close();for(SQLiteDatabase db:databases.values()) { if(db.inTransaction())db.endTransaction(); db.close(); }databases.clear();}
 }

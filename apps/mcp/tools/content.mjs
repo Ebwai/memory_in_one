@@ -1,9 +1,26 @@
-import { filterTodoTree, groupTodoTree, localCalendarDate } from '@workspace/todo-list';
+import { filterTodoTree, groupTodoTree, localCalendarDate, TODO_IMAGE_MAX_BYTES, validateTodoImage } from '@workspace/todo-list';
+import { open, stat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import { NOTES_DOMAIN, noteTitle } from '@workspace/contracts';
 
 export function contentTools(info) {
   const tools = [];
   const string = { type: 'string' };
+  if (info.todoImages && info.domains.includes('builtin.todo')) {
+    for (const [action, description] of [
+      ['add', '向待办追加图片。提供 MCP 所在电脑上的绝对 filePath 或标准 Base64 data，并指定 mimeType。单张上限 20 MB。'],
+      ['get', '查看待办关联图片。imageId 可通过 todo_query 的 imageIds 获取。'],
+      ['remove', '解除待办与图片的关联。'],
+    ]) {
+      const readOnly = action === 'get';
+      if (!info.grant.actions.includes(readOnly ? 'read' : 'update')) continue;
+      const properties = { workspaceId: string, recordId: string, ...(action === 'add' ? { filePath: string, data: string, mimeType: string } : { imageId: string }),
+        ...(readOnly ? {} : { operationId: string, revision: { type: 'integer', minimum: 1 } }) };
+      tools.push({ name: 'todo_image_' + action, description, inputSchema: { type: 'object', properties,
+        required: Object.keys(properties).filter(key => !['workspaceId', 'filePath', 'data'].includes(key)), additionalProperties: false },
+        annotations: { readOnlyHint: readOnly, destructiveHint: action === 'remove', idempotentHint: true } });
+    }
+  }
   for (const [prefix, domain] of [['todo', 'builtin.todo'], ['note', NOTES_DOMAIN]]) {
     if (!info.domains.includes(domain)) continue;
     for (const action of ['create', 'update', 'delete', 'query']) {
@@ -50,6 +67,24 @@ export function contentTools(info) {
 }
 
 export async function executeContent(remote, name, input) {
+  if (name === 'todo_image_add') {
+    const { filePath, data, ...parameters } = input;
+    if ((typeof filePath === 'string') === (typeof data === 'string')) throw new Error('请选择一个图片来源。');
+    if (typeof filePath !== 'string') return remote('image-add', { ...parameters, data });
+    if (!isAbsolute(filePath) || !(await stat(filePath)).isFile()) throw new Error('请提供本机图片文件的绝对路径。');
+    const file = await open(filePath, 'r');
+    try {
+      const info = await file.stat();
+      if (!info.isFile() || info.size < 1 || info.size > TODO_IMAGE_MAX_BYTES) throw new Error('图片为空或超过 20 MB。');
+      const bytes = Buffer.alloc(info.size + 1);
+      const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+      if (bytesRead !== info.size) throw new Error('图片文件读取期间发生变化，请重试。');
+      const image = bytes.subarray(0, bytesRead);
+      validateTodoImage(parameters.mimeType, image);
+      return await remote('image-add', { ...parameters, data: image.toString('base64') });
+    } finally { await file.close(); }
+  }
+  if (name.startsWith('todo_image_')) return remote(name.replace('todo_image_', 'image-'), input);
   const [prefix, action] = name.split('_');
   const domainId = prefix === 'todo' ? 'builtin.todo' : NOTES_DOMAIN;
   if (prefix === 'todo' && (input.project !== undefined || input.mode === 'project' || input.projectDomainId !== undefined || (Array.isArray(input.fields) && input.fields.includes('project')))) {

@@ -44,7 +44,7 @@ public final class MainActivity extends Activity {
           String mime = file.endsWith(".js") ? "application/javascript" : file.endsWith(".css") ? "text/css" : "text/html";
           WebResourceResponse res = new WebResourceResponse(mime, "UTF-8", getAssets().open(file));
           java.util.Map<String,String> headers = new java.util.HashMap<>();
-          headers.put("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'");
+          headers.put("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'");
           headers.put("X-Content-Type-Options", "nosniff");
           res.setResponseHeaders(headers);
           return res;
