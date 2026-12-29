@@ -52,6 +52,7 @@ test("N21–N25 real task editing, dates, completion, guarded deletion, failure 
     await details().getByTestId("todo-editor").locator("textarea,input,select").first().press("Enter");
     await details().getByTestId("todo-full-text").getByText("修改后的中文\n仍是一条任务", { exact: true }).waitFor();
     assert.equal(JSON.parse(tasks().find((task) => task.record_id === id).payload_json).createdAt, original.createdAt);
+    await details().getByRole("button",{name:"属性",exact:true}).click();
     await details().locator(".inspector-field").filter({hasText:"截止日期"}).locator(".direct-edit").dblclick();
     await details().getByLabel("截止日期选择", { exact: true }).fill("2020-01-01");
     await details().getByTestId("todo-editor").locator("textarea,input,select").first().press("Enter");

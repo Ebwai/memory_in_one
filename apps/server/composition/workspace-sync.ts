@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { SqliteLocalStore, SqliteWorkspaceAuthority } from "@workspace/adapters";
 import { AuthorityService, DOMAIN_REGISTRY } from "@workspace/core";
 import { parseExtension, validateExtensionRecord } from "@workspace/extension-sdk";
-import { todoConflictPolicy, todoDefinition, TODO_DOMAIN, todoImageIds, validateTodoConflict, validateTodoImage, validateTodoTree } from "@workspace/todo-list";
+import { previousWindowsTodoDefinition, todoConflictPolicy, todoDefinition, TODO_DOMAIN, todoImageIds, validateTodoConflict, validateTodoImage, validateTodoTree } from "@workspace/todo-list";
 import { canonical } from "@workspace/contracts";
 import type { ContentValue, DomainHandler, DomainRegistration, JsonObject, UploadRequest } from "@workspace/contracts";
 
@@ -43,7 +43,7 @@ export class WorkspaceSync {
         if (typeof id === "string" && isPresetDomain(id) && !matchesPreset(value.definition as unknown as import("@workspace/contracts").ExtensionDefinition)) throw new Error("预设模板声明不匹配。");
         if (value.fingerprint !== createHash("sha256").update(JSON.stringify(value.definition)).digest("hex")) throw new Error("领域程序指纹与声明不一致。");
         if ((value.definition as JsonObject)?.domainId === TODO_DOMAIN) {
-          if (canonical(value.definition) !== canonical(todoDefinition) && !isCompatibleDomainUpgrade(value.definition as unknown as import("@workspace/contracts").ExtensionDefinition, todoDefinition)) throw new Error("待办程序声明不兼容。");
+          if (canonical(value.definition) !== canonical(todoDefinition) && canonical(value.definition) !== canonical(previousWindowsTodoDefinition) && !isCompatibleDomainUpgrade(value.definition as unknown as import("@workspace/contracts").ExtensionDefinition, todoDefinition)) throw new Error("待办程序声明不兼容。");
         } else parseExtension(JSON.stringify(value.definition));
         if (base && (canonical(value.definition) !== canonical(base.definition) || value.fingerprint !== base.fingerprint) && !isCompatibleDomainUpgrade(base.definition as unknown as import("@workspace/contracts").ExtensionDefinition, value.definition as unknown as import("@workspace/contracts").ExtensionDefinition)) throw new Error("不能通过同步覆盖已有领域程序或版本。");
       };

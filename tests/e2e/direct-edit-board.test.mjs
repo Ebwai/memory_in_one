@@ -34,6 +34,7 @@ test('direct editing persists, refresh stays quiet, board keeps ancestor paths',
     await detail.getByTestId('todo-full-text').dblclick();await editor.fill('已修改步骤');await editor.press('Tab');
     await detail.getByTestId('todo-full-text').getByText('已修改步骤',{exact:true}).waitFor();
     await detail.locator('.inspector-notes').dblclick();await detail.getByLabel('任务备注',{exact:true}).fill('周报备注');await detail.getByLabel('任务备注',{exact:true}).press('Tab');await detail.locator('.inspector-notes').getByText('周报备注').waitFor();
+    await detail.getByRole("button",{name:"属性",exact:true}).click();
     await detail.locator('.inspector-field').filter({hasText:'截止日期'}).locator('.direct-edit').dblclick();await detail.getByLabel('截止日期选择',{exact:true}).fill('2026-11-20');await detail.getByLabel('截止日期选择',{exact:true}).press('Enter');await detail.locator('.direct-edit').getByText('2026-11-20',{exact:true}).waitFor();
     await detail.locator('.inspector-field').filter({hasText:'重复规则'}).locator('.direct-edit').dblclick();await detail.getByLabel('刷新周期').selectOption('week');await detail.getByLabel('每周期次数').fill('2');await detail.getByLabel('每周期次数').press('Tab');await detail.locator('.direct-edit').getByText('每周',{exact:true}).waitFor();
     // Cancel the repetition so this is a normal completed task for the report.

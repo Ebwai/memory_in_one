@@ -85,11 +85,13 @@ test("N16–N20 persisted review, local day changes, stable ordering, details an
     const scrollBefore = await scroll.evaluate((element) => element.scrollTop);
     await row("done-new").locator("button.todo-open").click();
     const details = page.getByTestId("todo-details");
+    await details.getByRole("button",{name:"属性",exact:true}).click();
     await details.getByText("未设置", { exact: true }).waitFor();
     await details.getByRole("button", { name: "关闭详情", exact: true }).click();
     assert.equal(await page.getByRole("button", { name: "已完成（2）", exact: true }).getAttribute("aria-expanded"), "true");
     assert.equal(await scroll.evaluate((element) => element.scrollTop), scrollBefore);
     await row("long-task").locator("button.todo-open").click();
+    await details.getByRole("button",{name:"属性",exact:true}).click();
     await details.getByText("未设置", { exact: true }).waitFor();
     assert.equal(await details.getByTestId("todo-full-text").innerText(), longText);
     await details.getByRole("button", { name: "关闭详情", exact: true }).click();

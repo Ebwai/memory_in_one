@@ -1,3 +1,4 @@
+import { RecordMarkdown } from "./record-markdown.js";
 import { ConflictPanel } from "./conflict-panel.js";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { DomainEntry, LocalRecord } from "@workspace/contracts";
@@ -24,12 +25,12 @@ export const TodoCapture = forwardRef<DomainViewHandle, { domains: readonly Doma
   const [unfinishedExpanded, setUnfinishedExpanded] = useState(true);
   useEffect(() => { setExpanded(false); setUnfinishedExpanded(true); }, [compact]);
   useEffect(() => { const typing = (event: KeyboardEvent) => { if (!compact || selected || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return; const target = event.target as HTMLElement; if (target?.closest("input,textarea,select,[contenteditable=true]")) return; if (event.key.length === 1 || event.key === "Process") input.current?.focus(); }; window.addEventListener("keydown", typing, true); return () => window.removeEventListener("keydown", typing, true); });
-  const [timeField, setTimeField] = useState<"createdAt" | "dueDate" | "completedAt">("dueDate");
+  const [timeField, setTimeField] = useState<"" | "createdAt" | "dueDate" | "completedAt">("");
   const [projectFilter, setProjectFilter] = useState("");
   const [keyword, setKeyword] = useState("");
-  const [filterEnabled, setFilterEnabled] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [deadlineEnabled, setDeadlineEnabled] = useState(true);
+  const filterTrigger = useRef<HTMLButtonElement>(null);
   const [deadlineStart, setDeadlineStart] = useState("");
   const [deadlineEnd, setDeadlineEnd] = useState("");
   const [filter, setFilter] = useState<"all" | "unfinished" | "completed">("all");
@@ -127,9 +128,26 @@ export const TodoCapture = forwardRef<DomainViewHandle, { domains: readonly Doma
       if(result.saved && targetId && position==="inside") setCollapsed(previous=>{const next=new Set(previous);next.delete(targetId);return next;});
     });
   }
+  const timeRange = timeField && (deadlineStart || deadlineEnd)
+    ? { start: deadlineStart, end: deadlineEnd, field: timeField }
+    : undefined;
+  const timeLabel = timeRange && { createdAt: "创建时间", dueDate: "截止时间", completedAt: "完成时间" }[timeRange.field];
+  const clearTime = () => { setTimeField(""); setDeadlineStart(""); setDeadlineEnd(""); };
+  const conditions = [
+    { key: "keyword", label: keyword.trim(), clear: () => setKeyword("") },
+    { key: "project", label: projectFilter === "none" ? "未关联项目" : projectFilter && (projectFilters.find(([key]) => key === projectFilter)?.[1] ?? "项目不可用"), clear: () => setProjectFilter("") },
+    { key: "status", label: { all: "", unfinished: "未完成", completed: "已完成" }[filter], clear: () => setFilter("all") },
+    { key: "time", label: timeLabel && timeLabel + " · " + (deadlineStart.replace("T", " ") || "最早") + " 至 " + (deadlineEnd.replace("T", " ") || "今天结束"), clear: clearTime },
+  ].filter(condition => condition.label);
+  const filterEnabled = !paused && conditions.length > 0;
+  const invalidRange = timeRange && deadlineStart && deadlineStart > (deadlineEnd || today + "T23:59");
+  function resetFilters() {
+    setKeyword(""); setProjectFilter(""); setFilter("all"); clearTime(); setPaused(false);
+    filterTrigger.current?.focus();
+  }
   function visible(nodes: TodoNode[]): TodoNode[] {
     if (filterEnabled) return filterTodoTree(nodes, filter, today,
-      deadlineEnabled ? { start: deadlineStart, end: deadlineEnd, field: timeField } : undefined, keyword, projectFilter);
+      timeRange, keyword, projectFilter);
     const hidden = new Set<string>();
     return nodes.filter(node => {
       if (node.parentId && (hidden.has(node.parentId) || collapsed.has(node.parentId))) {
@@ -157,10 +175,10 @@ export const TodoCapture = forwardRef<DomainViewHandle, { domains: readonly Doma
         draggable={!progress.hasPending() && !conflictedIds.includes(display.recordId) && !records.find(r=>r.recordId===display.recordId)?.pendingConfirmation}
         onDragStart={event=>{if(progress.hasPending()){event.preventDefault();return;}dragOrigin.current=display.recordId;setDragged(display.recordId);event.dataTransfer.setData("text/plain",display.recordId);event.dataTransfer.effectAllowed="move";}}
         onDragEnd={finishDrag}>⠿</button>
-      {display.childCount>0 && <button className="todo-tree-toggle" aria-label={(collapsed.has(display.recordId)?"展开":"折叠")+"子待办："+display.text}
+      {!filterEnabled && display.childCount>0 && <button className="todo-tree-toggle" aria-label={(collapsed.has(display.recordId)?"展开":"折叠")+"子待办："+display.text}
         aria-expanded={!collapsed.has(display.recordId)} onClick={()=>setCollapsed(previous=>{const next=new Set(previous);if(next.has(display.recordId))next.delete(display.recordId);else next.add(display.recordId);return next;})}>{collapsed.has(display.recordId)?"▸":"▾"}</button>}
       <input type="checkbox" aria-label={display.status === "completed" ? "已完成任务" : display.status === "unknown" ? "任务状态待核对" : "未完成任务"} checked={display.status === "completed"} title={!display.canComplete && display.status !== "completed" ? "请先完成所有子待办" : undefined} disabled={conflictedIds.includes(display.recordId) || display.status === "unknown" || progress.locked(display.recordId) || (display.status !== "completed" && !display.canComplete)} onChange={() => { const record = records.find((item) => item.recordId === display.recordId); if (record) void progress.mutate(record, { kind: "complete", completed: display.status !== "completed" }); }} />
-      <div><button className="todo-open" disabled={conflictedIds.includes(display.recordId)} onClick={(event) => { const found = records.find((record) => record.recordId === display.recordId); if (found) { origin.current = event.currentTarget; setDeleteRequested(false); setSelected(found); } }}>{display.text}</button>
+      <div><button className="todo-open" aria-current={selected?.recordId === display.recordId ? "true" : undefined} disabled={conflictedIds.includes(display.recordId)} onClick={(event) => { const found = records.find((record) => record.recordId === display.recordId); if (found) { origin.current = event.currentTarget; setDeleteRequested(false); setSelected(found); } }}><RecordMarkdown text={display.text} compact /></button>
         {(() => {
           const count = todoImageIds(records.find(record => record.recordId === display.recordId)?.payload?.imageIds).length;
           return count > 0 && <small>图片 {count}</small>;
@@ -188,39 +206,68 @@ export const TodoCapture = forwardRef<DomainViewHandle, { domains: readonly Doma
     <p className="scope-note">Enter 添加 · Shift+Enter 换行 · 中文选词不提交</p>
     <ConflictPanel ref={conflicts} onPending={setConflictedIds} />
     <section className="todo-review" aria-label="待办列表">
-      <div className="review-heading"><h2><button aria-label={"未完成 " + (unfinishedExpanded ? "▾" : "▸")} aria-expanded={unfinishedExpanded} onClick={() => setUnfinishedExpanded(v => !v)}><span className="folder-arrow" aria-hidden="true">{unfinishedExpanded ? "▾" : "▸"}</span>未完成 <span className="folder-count">（{filterEnabled ? unfinishedRows.length : groups.unfinished.length}）</span></button></h2><button aria-expanded={filterOpen} onClick={() => setFilterOpen(value => !value)}>筛选</button></div>
-      {filterOpen && <fieldset>
-        <legend>筛选策略</legend>
-        <label><input type="checkbox" checked={filterEnabled} onChange={event => setFilterEnabled(event.target.checked)} />启用筛选</label>
-        <label>关联项目<select value={projectFilter} onChange={event => setProjectFilter(event.target.value)}><option value="">全部项目</option><option value="none">未关联</option>{projectFilters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-        <label>关键字<input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="搜索内容或备注" /></label>
-        <label>时间类型<select value={timeField} onChange={event => setTimeField(event.target.value as typeof timeField)}>
-          <option value="createdAt">创建时间</option><option value="dueDate">截止时间</option><option value="completedAt">完成时间</option>
+      <div className="review-heading">
+        {filterEnabled ? <h2 className="result-heading" role="status">筛选结果（{unfinishedRows.length + completedRows.length}）</h2> :
+          <h2><button aria-label={"未完成 " + (unfinishedExpanded ? "▾" : "▸")} aria-expanded={unfinishedExpanded} onClick={() => setUnfinishedExpanded(v => !v)}>
+            <span className="folder-arrow" aria-hidden="true" />未完成 <span className="folder-count">{groups.unfinished.length}</span>
+          </button></h2>}
+        <div className="filter-controls">
+          {conditions.length > 0 && <>
+            <button type="button" onClick={() => setPaused(!paused)}>{paused ? "恢复筛选" : "暂停筛选"}</button>
+            <button type="button" onClick={resetFilters}>重置</button>
+          </>}
+          <button type="button" className="filter-trigger" ref={filterTrigger} data-active={filterEnabled} aria-expanded={filterOpen} onClick={() => setFilterOpen(!filterOpen)}>
+            筛选{filterEnabled && " · " + conditions.length}<span aria-hidden="true">{filterOpen ? " ▴" : " ▾"}</span>
+          </button>
+        </div>
+      </div>
+      {filterOpen ? <fieldset className="task-filters" aria-label="筛选条件" onChange={() => setPaused(false)}
+        onKeyDown={event => {
+          if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+            event.stopPropagation(); setFilterOpen(false); filterTrigger.current?.focus();
+          }
+        }}>
+        <label>关键字<input type="search" autoFocus value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="搜索内容或备注" /></label>
+        <label>关联项目<select value={projectFilter} onChange={event => setProjectFilter(event.target.value)}>
+          <option value="">全部项目</option><option value="none">未关联</option>
+          {projectFilters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
-        <label>完成状态 <select value={filter} onChange={event => setFilter(event.target.value as typeof filter)}>
-          <option value="all">全部</option><option value="unfinished">仅显示未完成</option><option value="completed">仅显示完成</option>
+        <label>完成状态<select value={filter} onChange={event => setFilter(event.target.value as typeof filter)}>
+          <option value="all">全部</option><option value="unfinished">未完成</option><option value="completed">已完成</option>
         </select></label>
-        <label><input type="checkbox" checked={deadlineEnabled} onChange={event => setDeadlineEnabled(event.target.checked)} />按时间筛选</label>
-        {deadlineEnabled && <div>
-          <label>起点（留空为最早） <input type="datetime-local" step={60} value={deadlineStart} onChange={event => setDeadlineStart(event.target.value)} /></label>
-          <label>终点（留空为今天 24:00） <input type="datetime-local" step={60} value={deadlineEnd} onChange={event => setDeadlineEnd(event.target.value)} /></label>
+        <label>时间类型<select value={timeField} onChange={event => event.target.value ? setTimeField(event.target.value as typeof timeField) : clearTime()}>
+          <option value="">不限时间</option><option value="dueDate">截止时间</option><option value="createdAt">创建时间</option><option value="completedAt">完成时间</option>
+        </select></label>
+        {timeField && <div className="filter-range">
+          <small>起止时间均留空时，不限制时间。</small>
+          <label>起点（默认最早）<input type="datetime-local" step={60} value={deadlineStart} onChange={event => setDeadlineStart(event.target.value)} /></label>
+          <label>终点（默认今天结束）<input type="datetime-local" step={60} value={deadlineEnd} onChange={event => setDeadlineEnd(event.target.value)} /></label>
         </div>}
-      </fieldset>}
+      </fieldset> : filterEnabled && <div className="filter-summary">
+        {conditions.map(condition => <button type="button" key={condition.key} title={condition.label} aria-label={"移除条件：" + condition.label}
+          onClick={() => { condition.clear(); filterTrigger.current?.focus(); }}><span>{condition.label}</span> ×</button>)}
+      </div>}
       <p className="scope-note">本机任务 · 接续情况见同步状态</p>
       <p role="status" data-testid="todo-list-loading" style={{minHeight:18}}>{loadState === "loading" ? "正在读取待办…" : ""}</p>
       <p role="status" data-testid="todo-progress-notice" style={{minHeight:18}}>{progress.notice}</p>
       {listError && <p role="alert" data-testid="todo-list-error">{listError}</p>}
-      {loadState === "ready" && records.filter((record) => !record.deleted).length === 0 && <p>还没有任务，添加第一条待办吧。</p>}
+      {!filterEnabled && loadState === "ready" && records.filter((record) => !record.deleted).length === 0 && <p>还没有任务，添加第一条待办吧。</p>}
       <p className="scope-note">拖动 ⠿：条目之间调整优先顺序，条目中央成为子待办。</p>
       <><div className="todo-root-drop" data-dragging={!!dragged} role="region" aria-label="移到顶层"
         onDragOver={event=>{event.preventDefault();setDropHint({id:null,position:"after"});}}
         onDrop={event=>{event.preventDefault();moveTo(null,"after");}}>移到顶层（包含全部子待办）</div>
         <p role="status">{dropHint ? dropHint.id===null ? "释放后移到顶层" : dropHint.position==="inside" ? "释放后成为该事项的子待办" : "释放后调整同级顺序" : "拖向事项或列表间隙"}</p></>
       <div className="todo-review-list" data-testid="todo-review-scroll">
-        <ul className="capture-records" data-testid="unfinished-todos" hidden={!filterEnabled && !unfinishedExpanded}>{unfinishedRows.map(row)}</ul>
+        {filterEnabled ? <>
+          {invalidRange ? <p role="alert">起点晚于终点，请调整时间范围。</p> :
+            loadState === "ready" && !unfinishedRows.length && !completedRows.length && <p role="status">没有符合条件的待办。</p>}
+          <ul className="capture-records" aria-label="筛选结果">{unfinishedRows.map(row)}{completedRows.map(row)}</ul>
+        </> : <>
+        <ul className="capture-records" data-testid="unfinished-todos" hidden={!unfinishedExpanded}>{unfinishedRows.map(row)}</ul>
         {loadState === "ready" && !unfinishedRows.length && <p>暂无未完成任务</p>}
-        <div className="completed-heading"><button className="completed-toggle" aria-label={"已完成（" + groups.completedRoots + "）"} title="数量按顶层目标计算；展开可查看全部子待办" aria-expanded={expanded} aria-controls="completed-todo-list" onClick={() => setExpanded(!expanded)}><span className="folder-arrow" aria-hidden="true">{expanded ? "▾" : "▸"}</span>已完成<span className="folder-count">（{groups.completedRoots}）</span></button></div>
-        <ul id="completed-todo-list" className="capture-records" data-testid="completed-todos" hidden={!filterEnabled && !expanded}>{completedRows.map(row)}</ul>
+        <div className="completed-heading"><button className="completed-toggle" aria-label={"已完成（" + groups.completedRoots + "）"} title="数量按顶层目标计算；展开可查看全部子待办" aria-expanded={expanded} aria-controls="completed-todo-list" onClick={() => setExpanded(!expanded)}><span className="folder-arrow" aria-hidden="true" />已完成<span className="folder-count">{groups.completedRoots}</span></button></div>
+        <ul id="completed-todo-list" className="capture-records" data-testid="completed-todos" hidden={!expanded}>{completedRows.map(row)}</ul>
+        </>}
       </div>
     </section>
     </div>

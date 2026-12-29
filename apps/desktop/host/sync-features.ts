@@ -1,3 +1,4 @@
+import { withTodoRegistrationCompatibility } from "./todo-registration.js";
 import { matchesPreset } from "@workspace/contracts";
 import { validateExtensionRecord } from "@workspace/extension-sdk";
 import type { DomainRegistration } from "@workspace/contracts";
@@ -28,7 +29,7 @@ export function installSyncFeatures(check: (event: IpcMainInvokeEvent) => void, 
       if (!recovered) { await store.recoverFrozen(current.workspace.workspaceId); recovered = true; }
       const registrations = await store.listRecords({ workspaceId: current.workspace.workspaceId, domainId: "system.domains" });
       const server = await remote();
-      const engine = new SyncEngine(current.workspace, store, syncTodoImages(server, server, store, current.workspace), (domain) => domain === "builtin.todo" ? todoConflictPolicy : domain === "system.domains" ? {
+      const engine = new SyncEngine(current.workspace, store, syncTodoImages(withTodoRegistrationCompatibility(server), server, store, current.workspace), (domain) => domain === "builtin.todo" ? todoConflictPolicy : domain === "system.domains" ? {
         attributes: { enabled: ["enabled", "removed"], name: ["displayName"], program: ["definition", "fingerprint"] }, validate: () => undefined,
       } : (() => {
         const registration = registrations.find((entry) => entry.recordId === domain)?.payload as unknown as DomainRegistration | undefined;

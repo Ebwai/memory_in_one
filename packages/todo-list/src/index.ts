@@ -19,6 +19,8 @@ export const todoDefinition: ExtensionDefinition = {
     properties: { imageIds: { type: "array", maxItems: 9, uniqueItems: true, items: { type: "string", pattern: "^[a-f0-9]{64}$" } }, text: { type: "string" }, createdAt: { type: "string" }, completed: { type: "boolean" }, notes: { type: "string" }, projectName: { type: "string" }, projectDomainId: { type: "string" }, prerequisiteId: { type: "string" }, dueDate: { type: "string" }, completedAt: { type: "string" }, parentId: { type: "string" }, order: { type: "number" }, repeatFrequency: { type: "string" }, repeatTarget: { type: "number" }, repeatCount: { type: "number" }, repeatPeriod: { type: "string" }, repeatTimezone: { type: "string" }, repeatLastAt: { type: "string" } }, required: ["text", "createdAt", "completed"] },
   view: { titleField: "text", fields: ["text"] }, actions: ["create"],
 };
+// The first Windows 1.3.8 build advanced only the declaration version, not its schema.
+export const previousWindowsTodoDefinition: ExtensionDefinition = { ...todoDefinition, version: "1.3.8" };
 export function prepareTodo(text: unknown, createdAt: string): JsonObject {
   if (typeof text !== "string" || !text.trim()) throw new Error("请填写任务内容，纯空白不能创建待办。");
   // A paste is one task. Preserve text verbatim; never infer dates or completion markers.

@@ -1,3 +1,4 @@
+import { RecordMarkdown } from "./record-markdown.js";
 import { TodoImages } from "@workspace/ui";
 import { TODO_IMAGE_LIMIT, TODO_IMAGE_MAX_BYTES, todoImageIds, todoSubtree, todoSubtreeBasis } from "@workspace/todo-list";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
@@ -83,6 +84,11 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
   editing.current = !!editor || !!deleting || !!imageDraft || imageBusy;
   const close = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
+  const [propertiesOpen, setPropertiesOpen] = useState(
+    () => editor?.kind === "project" || editor?.kind === "date" || editor?.kind === "repeat"
+  );
+  const prerequisiteTrigger = useRef<HTMLButtonElement>(null);
+  const [search, setSearch] = useState<string | null>(null);
   const dateField = useRef<HTMLInputElement>(null);
   const active = useRef(true);
   const reading = useRef(false);
@@ -123,6 +129,7 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
   }
   async function beginEditor(kind: "text" | "date" | "notes" | "repeat" | "project") {
     if (conflicted || deleting || startingEditor.current || editor?.kind === kind) return;
+    setSearch(null);
     startingEditor.current = true;
     try {
       if (savingEditor.current) { if (!await savingEditor.current) return; }
@@ -195,46 +202,142 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
     return () => { active.current = false; window.removeEventListener("workspace:replica-updated", resume); window.removeEventListener("focus", resume); document.removeEventListener("visibilitychange", resume); };
   }, [snapshot.recordId]);
   function cancelEditor() { if (progress.locked(snapshot.recordId)) return; ++editorEpoch.current; setEditor(null); setMessage(""); void editorQueue.current.then(() => window.workspaceSetup.domains({ action: "editor-clear", recordId: snapshot.recordId })); }
-  function fieldEditor() { if (!editor) return null; return (<div data-testid="todo-editor" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null) && !(editor.kind === "notes" && imageDraft)) void saveEditor(); }} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelEditor(); } if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229 && editor?.kind !== "repeat" && editor?.kind !== "project") { event.preventDefault(); void saveEditor(); } }}>
+  function fieldEditor() { if (!editor) return null; return (<div data-testid="todo-editor" data-field={editor.kind} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null) && !(editor.kind === "notes" && imageDraft)) void saveEditor(); }} onKeyDown={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); cancelEditor(); } if (event.key === "Enter" && !(event.target instanceof HTMLButtonElement) && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229 && editor?.kind !== "repeat" && editor?.kind !== "project") { event.preventDefault(); void saveEditor(); } }}>
 
-        {editor.kind === "project" ? <><label>手动输入项目名称<input autoFocus disabled={locked} value={JSON.parse(editor.value).domainId ? "" : JSON.parse(editor.value).name} onChange={event => setEditor({ ...editor, value: JSON.stringify({ name: event.target.value }) })} /></label><label>选择项目插件<select disabled={locked} value={projectOptions.some(item => item.definition.domainId === JSON.parse(editor.value).domainId) ? JSON.parse(editor.value).domainId : ""} onChange={event => { const item = projectOptions.find(option => option.definition.domainId === event.target.value); setEditor({ ...editor, value: JSON.stringify(item ? { domainId: item.definition.domainId, name: item.displayName ?? item.definition.name } : { name: "" }) }); }}><option value="">不关联插件</option>{projectOptions.map(item => <option key={item.definition.domainId} value={item.definition.domainId}>{item.displayName ?? item.definition.name}</option>)}</select></label><button disabled={locked} onClick={() => setEditor({ ...editor, value: JSON.stringify({ name: "" }) })}>清空关联</button><button disabled={locked} onClick={() => void saveEditor()}>保存关联</button></> : editor.kind === "repeat" ? (() => { const config = JSON.parse(editor.value); const update = (patch: object) => setEditor({...editor,value:JSON.stringify({...config,...patch})}); return <><label>刷新周期<select autoFocus aria-label="刷新周期" disabled={locked} value={config.frequency ?? ""} onChange={e=>update({frequency:e.target.value || null})}><option value="">不重复</option><option value="day">每天零点</option><option value="week">每周一零点</option><option value="month">每月一日零点</option></select></label><label>每周期次数<input aria-label="每周期次数" type="number" min={1} max={1000} step={1} disabled={locked || !config.frequency} value={config.target} onChange={e=>update({target:Number(e.target.value)})}/></label><p>调整重复设置后，本周期进度归零。按 {config.timezone} 时间刷新。</p></>; })() : editor.kind === "notes" ? <label>任务备注<textarea aria-label="任务备注" autoFocus value={editor.value} readOnly={locked} onChange={e=>setEditor({...editor,value:e.target.value})}/></label> : editor.kind === "text" ? <label>编辑任务内容<textarea aria-label="编辑任务内容" autoFocus value={editor.value} readOnly={locked} onChange={(event) => setEditor({ ...editor, value: event.target.value })} /></label>
+        {editor.kind === "project" ? <><label>手动输入项目名称<input autoFocus disabled={locked} value={JSON.parse(editor.value).domainId ? "" : JSON.parse(editor.value).name} onChange={event => setEditor({ ...editor, value: JSON.stringify({ name: event.target.value }) })} /></label><label>选择项目插件<select disabled={locked} value={projectOptions.some(item => item.definition.domainId === JSON.parse(editor.value).domainId) ? JSON.parse(editor.value).domainId : ""} onChange={event => { const item = projectOptions.find(option => option.definition.domainId === event.target.value); setEditor({ ...editor, value: JSON.stringify(item ? { domainId: item.definition.domainId, name: item.displayName ?? item.definition.name } : { name: "" }) }); }}><option value="">不关联插件</option>{projectOptions.map(item => <option key={item.definition.domainId} value={item.definition.domainId}>{item.displayName ?? item.definition.name}</option>)}</select></label><button disabled={locked} onClick={() => setEditor({ ...editor, value: JSON.stringify({ name: "" }) })}>清空关联</button><button disabled={locked} onClick={() => void saveEditor()}>保存关联</button></> : editor.kind === "repeat" ? (() => { const config = JSON.parse(editor.value); const update = (patch: object) => setEditor({...editor,value:JSON.stringify({...config,...patch})}); return <><label>重复规则<select autoFocus aria-label="刷新周期" disabled={locked} value={config.frequency ?? ""} onChange={e=>update({frequency:e.target.value || null})}><option value="">不重复</option><option value="day">每天零点</option><option value="week">每周一零点</option><option value="month">每月一日零点</option></select></label>{config.frequency && <><label>每周期次数<input aria-label="每周期次数" type="number" min={1} max={1000} step={1} disabled={locked || !config.frequency} value={config.target} onChange={e=>update({target:Number(e.target.value)})}/></label><p>调整重复设置后，本周期进度归零。按 {config.timezone} 时间刷新。</p></>}</>; })() : editor.kind === "notes" ? <textarea rows={1} aria-label="任务备注" autoFocus value={editor.value} readOnly={locked} onChange={e=>setEditor({...editor,value:e.target.value})}/> : editor.kind === "text" ? <textarea rows={1} aria-label="编辑任务内容" autoFocus value={editor.value} readOnly={locked} onChange={(event) => setEditor({ ...editor, value: event.target.value })} />
 
-          : <><label>截止日期选择<input ref={dateField} type="date" aria-label="截止日期选择" autoFocus value={editor.value} disabled={locked} onChange={(event) => setEditor({ ...editor, value: event.target.value })} /></label><button disabled={locked} onClick={() => setEditor({ ...editor, value: "" })}>清除日期</button></>}
+          : <><label>截止日期<input ref={dateField} type="date" aria-label="截止日期选择" autoFocus value={editor.value} disabled={locked} onChange={(event) => setEditor({ ...editor, value: event.target.value })} /></label><button disabled={locked} onClick={() => setEditor({ ...editor, value: "" })}>清除日期</button></>}
 
 
+        {(editor.kind === "date" || editor.kind === "repeat") && <div className="property-edit-actions">
+          <button type="button" disabled={locked} onClick={cancelEditor}>取消</button>
+          <button type="button" disabled={locked} onClick={() => void saveEditor()}>保存</button>
+        </div>}
       </div>); }
   const projects = domains.filter(item => !item.removed && isTodoProjectDomain(item.definition.domainId));
   const projectOptions = projects.filter(item => item.enabled && item.programAvailable);
   const linkedProject = projects.find(item => item.definition.domainId === record.payload?.projectDomainId);
   const projectName = linkedProject ? linkedProject.displayName ?? linkedProject.definition.name : String(record.payload?.projectName ?? "");
   const display = projectTodo(record, today);
+  const projectAvailable = linkedProject?.enabled && linkedProject.programAvailable;
+  const prerequisiteName = record.payload?.prerequisiteId
+    ? String(records.find(item => !item.deleted && item.recordId === record.payload?.prerequisiteId)?.payload?.text ?? "前置任务已删除")
+    : "无";
+  const query = (search ?? "").trim().toLocaleLowerCase();
+  const candidates = search === null ? [] : records.filter(item => !item.deleted && item.recordId !== record.recordId &&
+    String(item.payload?.text ?? item.recordId).toLocaleLowerCase().includes(query));
+  function closePrerequisite() {
+    setSearch(null);
+    requestAnimationFrame(() => prerequisiteTrigger.current?.focus({ preventScroll: true }));
+  }
+  async function choosePrerequisite(id: string | null) {
+    if (id !== (record.payload?.prerequisiteId ?? null)) {
+      const result = await progress.mutate(record, { kind: "prerequisite", recordId: id });
+      accept(result);
+      if (!result.saved) return;
+    }
+    closePrerequisite();
+  }
   return <div className="todo-detail-backdrop"><div className="inspector-date">{new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", weekday: "short" }).format(new Date())}<span aria-hidden="true">✣</span></div><section ref={panel} role="dialog" aria-modal="true" aria-labelledby="todo-detail-title" className="todo-detail" data-testid="todo-details" onKeyDown={(event) => {
-    if (event.key === "Escape") { event.stopPropagation(); requestClose(); }
+    if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+      event.stopPropagation();
+      if (search !== null) { event.preventDefault(); closePrerequisite(); }
+      else void requestClose();
+    }
     if (event.key === "Tab") {
-      const fields = event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled)");
-      const first = fields[0]; const last = fields[fields.length - 1];
+      const fields = event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled),input:not(:disabled):not([hidden]),textarea:not(:disabled),select:not(:disabled),[tabindex='0']");
+      const visible = Array.from(fields).filter(field => field.getClientRects().length);
+      const first = visible[0]; const last = visible[visible.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     }
   }}>
-    <header><h2 id="todo-detail-title">待办详情</h2><button ref={close} onMouseDown={e => e.preventDefault()} disabled={state?.phase === "saving"} onClick={() => void requestClose()}>关闭详情</button></header>
+    <header><h2 id="todo-detail-title">待办详情</h2>
+      <span className="inspector-status">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" shapeRendering="crispEdges">
+          <path fill="currentColor" fillRule="evenodd" d={display?.status === "completed"
+            ? "M1 1h14v14H1zM3 7h2v2h2V7h2V5h2V3h2v4h-2v2H9v2H7v2H5v-2H3z"
+            : "M2 1h12v2h-1v3h-2v2h-1v1h1v1h2v3h1v2H2v-2h1v-3h2V9h1V8H5V6H3V3H2zM5 3v2h6V3zm0 10h6v-2H9v-1H7v1H5z"} />
+        </svg>
+        {display?.status === "completed" ? "已完成" : display?.status === "unfinished" ? "进行中" : "待核对"}
+      </span>
+      <button ref={close} className="detail-back" aria-label="关闭详情" title="返回待办列表" onMouseDown={e => e.preventDefault()} disabled={state?.phase === "saving"} onClick={() => void requestClose()}>
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" shapeRendering="crispEdges">
+          <path fill="currentColor" d="M8 3h3v2H9v2H7v2h11v2H7v2h2v2h2v2H8v-2H6v-2H4v-2H2V9h2V7h2V5h2z" />
+        </svg>
+      </button></header>
     {conflicted && <p role="alert">检测到新进度，当前编辑已保留为冲突材料。请关闭详情，从待处理冲突入口继续整理。</p>}
     {record.pendingConfirmation && <p role="alert">原同步结果待核对，请先立即同步；当前输入保留。</p>}
 
     {phase === "missing" ? <p role="alert">这条任务已不存在，请返回列表。</p> : display && <>
       {phase === "error" && <p role="alert">{message}</p>}
       <p className="scope-note">当前显示本机保存成果；接续情况见同步状态。</p>
-      {editor?.kind === "text" ? fieldEditor() : <div className="todo-full-text direct-edit" tabIndex={0} aria-label="任务内容，双击编辑" data-testid="todo-full-text" onDoubleClick={() => void beginEditor("text")} onKeyDown={e => { if (e.key === "Enter") void beginEditor("text"); }}>{display.text}</div>}
-      <p className="inspector-status">□　{display.status === "completed" ? "已完成" : display.status === "unfinished" ? "进行中" : "无法识别，待核对"}</p>
-      <div className="inspector-field"><h3>关联项目</h3>{editor?.kind === "project" ? fieldEditor() : <div className="inspector-value">
-        {linkedProject?.enabled && linkedProject.programAvailable ? <button type="button" onClick={() => onProject(linkedProject)}>{projectName}</button> : <span>{projectName || "未设置"}{record.payload?.projectDomainId && "（项目不可用）"}</span>}
-        <button type="button" disabled={locked || !!deleting} onClick={() => void beginEditor("project")}>设置关联项目</button>
-      </div>}</div>
-      <div className="inspector-field" onPaste={event => {
+      {editor?.kind === "text" ? fieldEditor() : <div className="todo-full-text direct-edit" tabIndex={0} role="button" aria-description="单击编辑任务内容" data-testid="todo-full-text" onClick={() => void beginEditor("text")} onKeyDown={event => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); void beginEditor("text"); }
+      }}><RecordMarkdown text={display.text} /></div>}
+      <button type="button" className="properties-toggle" aria-expanded={propertiesOpen} aria-controls="todo-properties"
+        onMouseDown={event => event.preventDefault()}
+        onClick={async () => {
+          if (propertiesOpen && editor && ["project", "date", "repeat"].includes(editor.kind) && !await saveEditor()) return;
+          setSearch(null);
+          setPropertiesOpen(!propertiesOpen);
+        }}>
+        <span className="folder-arrow" aria-hidden="true" />属性
+      </button>
+      <div id="todo-properties" hidden={!propertiesOpen}>
+      <div className="inspector-field task-property">
+        {editor?.kind === "project" ? <><h3>关联项目</h3>{fieldEditor()}</> : <>
+          <button type="button" className="property-row" aria-label="设置关联项目" disabled={locked || !!deleting || phase !== "ready"} onClick={() => void beginEditor("project")}>
+            <strong>关联项目</strong>
+            <span title={projectName}>{projectName || "未关联"}{record.payload?.projectDomainId && !projectAvailable && "（不可用）"}</span>
+          </button>
+          {linkedProject && projectAvailable && <button type="button" className="project-link" onClick={() => onProject(linkedProject)}>打开项目 ↗</button>}
+        </>}
+      </div>
+      <div className="inspector-field task-property">
+        <button type="button" className="property-row" ref={prerequisiteTrigger} aria-expanded={search !== null} disabled={locked || !!deleting || phase !== "ready" || imageBusy || !!imageDraft}
+          onClick={async () => {
+            if (search !== null) { closePrerequisite(); return; }
+            if (savingEditor.current ? !await savingEditor.current : editor && !await saveEditor()) return;
+            setSearch("");
+          }}>
+          <strong>前置关联</strong><span title={prerequisiteName}><RecordMarkdown text={prerequisiteName} compact /></span>
+        </button>
+        {search !== null && <div className="prerequisite-options" role="group" aria-label="前置关联">
+          <input autoFocus type="search" aria-label="搜索前置任务" placeholder="搜索待办内容" value={search} onChange={event => setSearch(event.target.value)} />
+          <div className="picker-list">
+            <button type="button" disabled={locked} aria-pressed={!record.payload?.prerequisiteId} onClick={() => void choosePrerequisite(null)}>无前置任务</button>
+            {candidates.map(candidate => <button key={candidate.recordId} type="button" disabled={locked}
+              aria-pressed={candidate.recordId === record.payload?.prerequisiteId} onClick={() => void choosePrerequisite(candidate.recordId)}>
+              <RecordMarkdown text={String(candidate.payload?.text ?? candidate.recordId)} compact />
+            </button>)}
+            {!candidates.length && <p>{query ? "没有匹配的任务" : "暂无其他任务"}</p>}
+          </div>
+          {state?.phase === "saving" && <p role="status">{state.message}</p>}
+          <button className="collapse-picker" type="button" onClick={closePrerequisite}>收起</button>
+        </div>}
+      </div>
+      <div className="inspector-field task-property">
+        {editor?.kind === "date" ? fieldEditor() :
+          <button type="button" className="property-row direct-edit" disabled={locked || !!deleting || phase !== "ready"} onClick={() => void beginEditor("date")}>
+            <strong>截止日期</strong>
+            <span title={display.dueDate ?? undefined} className={display.dateLabel?.startsWith("已逾期") ? "late" : undefined}>{display.dueState === "unset" ? "未设置" : display.dueState === "invalid" ? "无法识别" : display.dateLabel?.startsWith("已逾期") ? display.dateLabel : display.dueDate === today ? "今天 · " + display.dueDate : display.dueDate}</span>
+          </button>}
+      </div>
+      <div className="inspector-field task-property">
+        {editor?.kind === "repeat" ? fieldEditor() :
+          <button type="button" className="property-row direct-edit" disabled={locked || !!deleting || phase !== "ready"} onClick={() => void beginEditor("repeat")}>
+            <strong>重复规则</strong>
+            <span>{display.repeatFrequency ? ({ day: "每日", week: "每周", month: "每月" } as Record<string,string>)[display.repeatFrequency] + " · " + display.repeatCount + "/" + display.repeatTarget : "不重复"}</span>
+          </button>}
+      </div>
+      </div>
+      {display.warning && <p role="alert">{display.warning}</p>}
+      <div className="inspector-field task-notes" onPaste={event => {
         const images = Array.from(event.clipboardData.items).filter(item => item.kind === "file" && item.type.startsWith("image/"))
           .map(item => item.getAsFile()).filter((file): file is File => file !== null);
         if (images.length && !locked && !imageBusy) { event.preventDefault(); void addImages(images); }
-      }}><h3>▧　备注</h3>{editor?.kind === "notes" ? fieldEditor() : <div className="inspector-value inspector-notes direct-edit" tabIndex={0} onDoubleClick={() => void beginEditor("notes")} onKeyDown={e => { if (e.key === "Enter") void beginEditor("notes"); }}>{display.notes || "双击添加备注…"}</div>}</div>
+      }}><h3>备注</h3>{editor?.kind === "notes" ? fieldEditor() : <button type="button" className="inspector-value inspector-notes direct-edit" disabled={locked || !!deleting} onClick={() => void beginEditor("notes")}>{display.notes ? <RecordMarkdown text={display.notes} /> : "添加备注…"}</button>}</div>
       <TodoImages ids={imageIds} limit={TODO_IMAGE_LIMIT} disabled={locked || imageBusy}
         read={readImage} add={addImages} onChange={setImageDraft} />
       {imageBusy && <p role="status">正在读取图片</p>}
@@ -244,28 +347,8 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
           if (!editor) editorQueue.current = editorQueue.current.then(async () =>
             (await window.workspaceSetup.domains({ action: "editor-clear", recordId: snapshot.recordId })).ok);
         }}>取消图片修改</button></div>}
-      <div className="inspector-field">
-        <details className="prerequisite-picker" onToggle={event => {
-          const details = event.currentTarget;
-          const dialog = details.querySelector("dialog");
-          if (details.open && dialog && !dialog.open) dialog.showModal();
-          else if (!details.open && dialog?.open) dialog.close();
-        }}><summary>前置关联 · {String(records.find(candidate => candidate.recordId === record.payload?.prerequisiteId)?.payload?.text ?? "无")}</summary><dialog className="prerequisite-options" onCancel={event => { event.currentTarget.closest("details")?.removeAttribute("open"); }}><button type="button" onClick={event => { event.currentTarget.closest("dialog")?.close(); event.currentTarget.closest("details")?.removeAttribute("open"); }}>关闭</button><label>选择任务<select size={6} disabled={locked || phase !== "ready"} value={String(record.payload?.prerequisiteId ?? "")}
-          onChange={event => void progress.mutate(record, { kind: "prerequisite", recordId: event.target.value || null }).then(accept)}>
-          <option value="">无</option>
-          {typeof record.payload?.prerequisiteId === "string" && !records.some(candidate => !candidate.deleted && candidate.recordId === record.payload?.prerequisiteId) &&
-            <option value={record.payload.prerequisiteId}>前置任务已删除</option>}
-          {records.filter(candidate => !candidate.deleted && candidate.recordId !== record.recordId).map(candidate =>
-            <option key={candidate.recordId} value={candidate.recordId}>{String(candidate.payload?.text ?? candidate.recordId)}</option>)}
-        </select></label></dialog></details>
-      </div>
-      <div className="inspector-field"><h3>▦　截止日期</h3>{editor?.kind === "date" ? fieldEditor() : <div className="inspector-value direct-edit" tabIndex={0} onDoubleClick={() => void beginEditor("date")} onKeyDown={e => { if (e.key === "Enter") void beginEditor("date"); }}>{display.dueState === "unset" ? "未设置" : display.dueState === "invalid" ? "无法识别" : display.dueDate}</div>}</div>
-      <div className="inspector-field"><h3>⟳　重复规则</h3>{editor?.kind === "repeat" ? fieldEditor() : <div className="inspector-value direct-edit" tabIndex={0} onDoubleClick={() => void beginEditor("repeat")} onKeyDown={e => { if (e.key === "Enter") void beginEditor("repeat"); }}>{display.repeatFrequency ? ({ day: "每日", week: "每周", month: "每月" } as Record<string,string>)[display.repeatFrequency] : "不重复"}</div>}</div>
-      {display.repeatFrequency && <p>重复进度：{display.repeatCount}/{display.repeatTarget} · {({day:"每日",week:"每周",month:"每月"} as Record<string,string>)[display.repeatFrequency]}刷新</p>}
-      {display.dateLabel && <p>{display.dateLabel}</p>}
-      {display.warning && <p role="alert">{display.warning}</p>}
-      {!editor && !deleting && <div className="todo-actions">
-
+      {!canComplete && display.status === "unfinished" && <p>请先完成所有子待办</p>}
+      {search === null && !editor && !deleting && !imageDraft && !imageBusy && <div className="todo-actions">
         <button disabled={locked || phase !== "ready" || display.status === "unknown" || (display.status !== "completed" && !canComplete)} title={!canComplete ? "请先完成所有子待办" : undefined} onClick={() => void progress.mutate(record, { kind: "complete", completed: display.status !== "completed" }).then(accept)}>{display.status === "completed" ? "恢复未完成" : display.repeatFrequency ? "完成一次" : "标记完成"}</button>
         <button disabled={locked || phase !== "ready"} onClick={() => {setDeleteScope({basis:todoSubtreeBasis(records,record.recordId),count:todoSubtree(records,record.recordId).length-1});setDeleting(record);}}>删除任务</button>
       </div>}
@@ -273,7 +356,7 @@ export const TodoDetails = forwardRef<DomainViewHandle, {
         <p className="delete-summary">{String(deleting.payload?.text ?? "").slice(0, 200)}{String(deleting.payload?.text ?? "").length > 200 ? "…" : ""}</p>
         <p>{deleteScope && deleteScope.count>0 ? "确认删除此父事项及其全部 "+deleteScope.count+" 条子待办（包含所有层级及已完成事项）？" : "确认删除这条任务？"}删除后没有回收站或撤销删除入口。</p>
         <button disabled={locked} onClick={() => void progress.mutate(deleting, { kind: "delete", confirmed: true, ...(deleteScope ? {subtreeBasis:deleteScope.basis} : {}) }).then((result) => { accept(result); if (active.current && (result.saved || result.record === null)) onClose(); })}>确认删除任务</button>
-        <button disabled={locked} onClick={() => setDeleting(null)}>取消删除</button>
+        <button autoFocus disabled={locked} onClick={() => setDeleting(null)}>取消删除</button>
       </div>}
     </>}
     {message && phase !== "error" && <p role="alert">{message}</p>}

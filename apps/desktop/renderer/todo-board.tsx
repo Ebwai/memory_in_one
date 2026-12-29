@@ -1,3 +1,4 @@
+import { RecordMarkdown } from "./record-markdown.js";
 import { useState } from "react";
 import type { LocalRecord } from "@workspace/contracts";
 import { projectTodo } from "@workspace/todo-list";
@@ -53,7 +54,7 @@ export function TodoBoard({ records, today }: { records: readonly LocalRecord[];
       <ul className="board-tree">{rows.map(({record,depth}) => {
         const display = projectTodo(record,today)!;
         const matched = matches.has(record.recordId);
-        return <li key={record.recordId} data-context={!matched} style={{marginLeft:Math.min(depth,8)*16}}><span aria-hidden="true">{matched ? "☑" : "□"}</span><div><div className="board-text">{display.text}</div><small>{matched ? "完成于 "+localDay(new Date(display.completedAt!)) : "上下文 · "+(display.status === "completed" ? "范围外完成" : "未完成")}</small></div></li>;
+        return <li key={record.recordId} data-context={!matched} style={{marginLeft:Math.min(depth,8)*16}}><span aria-hidden="true">{matched ? "☑" : "□"}</span><div><div className="board-text"><RecordMarkdown text={display.text} /></div><small>{matched ? "完成于 "+localDay(new Date(display.completedAt!)) : "上下文 · "+(display.status === "completed" ? "范围外完成" : "未完成")}</small></div></li>;
       })}</ul>
     </>}
   </section>;

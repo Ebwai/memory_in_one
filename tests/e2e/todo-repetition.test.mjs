@@ -25,6 +25,7 @@ test("notes and six segmented completions persist through a real desktop restart
     await details.getByLabel("任务备注",{exact:true}).fill("每杯 200ml\n慢慢喝");
     await details.locator(".inspector-status").click();
     await details.getByText("每杯 200ml\n慢慢喝",{exact:true}).waitFor();
+    await details.getByRole("button",{name:"属性",exact:true}).click();
     await details.locator(".inspector-field").filter({hasText:"重复规则"}).locator(".direct-edit").dblclick();
     await details.getByLabel("刷新周期",{exact:true}).selectOption("day");
     await details.getByLabel("每周期次数",{exact:true}).fill("6");

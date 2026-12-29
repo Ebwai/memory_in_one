@@ -65,7 +65,8 @@ p[role=alert],.todo-date.overdue{color:#111!important;border-left:3px solid #111
 .save-status,.sync-status,.conflict-panel{background:var(--wash);border:1px solid var(--line);border-radius:0}
 .status-mark,.tone-success .status-mark,.tone-progress .status-mark,.tone-warning .status-mark,.tone-danger .status-mark{background:#111;border-radius:0}
 .window-chrome{margin:0 -24px;padding:0 20px;height:44px;background:#111;color:#fff;font-size:12px}
-.window-chrome span:before{content:"";display:inline-block;vertical-align:middle;width:18px;height:18px;margin-right:12px;background:conic-gradient(#fff 25%,transparent 0 50%,#fff 0 75%,transparent 0);background-size:10px 10px}
+.pixel-icon{flex:none;vertical-align:middle}
+.window-chrome .pixel-icon{margin-right:10px;width:20px;height:20px}
 .window-chrome button{color:#fff!important;border-radius:0}
 .window-chrome button:hover{background:#333!important}
 body:not(.floating):has([data-selected=true]){overflow:hidden}
@@ -194,8 +195,8 @@ body:not(.floating) .todo-detail{max-height:calc(100vh - 120px);width:100%;clip-
 .floating main>.sync-status{order:3;flex:none;margin:8px 0 0;padding:4px 6px;font-size:9px;max-height:44px;overflow:auto;border-radius:0}
 .floating main>.sync-status p,.floating main>.sync-status small{font-size:9px;margin:0}
 .floating main>.sync-status button{font-size:9px;padding:1px 4px}
-.floating .todo-detail-backdrop{background:#fff;padding:14px}
-.floating .todo-detail{max-height:95vh}
+.floating .todo-detail-backdrop{background:#fff;padding:0;align-items:stretch}
+.floating .todo-detail{height:100%;max-height:none;max-width:none;scrollbar-gutter:stable}
 @media(max-width:1050px) and (min-width:601px){body:not(.floating) .todo-capture{padding-right:270px}.detail-placeholder,body:not(.floating) .todo-detail-backdrop{width:250px}.pixel-index{font-size:70px}.capture-masthead{gap:12px}.capture-masthead h1{font-size:34px}}
 @media(max-width:600px){body:not(.floating) [data-testid=domain-manager][data-selected=true]{padding-left:0}body:not(.floating) [data-selected=true]>.plugin-nav{position:static;width:auto;flex-direction:row;flex-wrap:wrap;padding:8px;border-bottom:1px solid #ddd}body:not(.floating) [data-selected=true]>.plugin-nav button{width:auto;font-size:12px;padding:6px}body:not(.floating) .nav-bottom{display:none}body:not(.floating) .todo-capture{padding:0}body:not(.floating) .detail-placeholder{display:none}body:not(.floating) .todo-detail-backdrop{position:fixed;inset:0;width:auto}.capture-masthead h1{font-size:30px}.pixel-index{font-size:60px}}
 
@@ -297,52 +298,12 @@ body:not(.floating) .todo-detail-backdrop:after{content:"";position:absolute;rig
 .floating main:after{content:"";position:fixed;right:0;top:0;width:14px;height:14px;border-top:4px solid #111;border-right:4px solid #111;pointer-events:none;z-index:400}
 .floating .window-chrome{margin:0 0 8px}
 .floating .floating-plugin-select{left:18px;top:16px}
-.floating .todo-review>.review-heading{border:1px solid #111;padding:0 10px 0 0;min-height:34px;align-items:center;margin-top:10px}
-.floating .review-heading h2{margin:0;font-size:12px;line-height:1.4;position:relative;align-self:stretch;display:flex}
-.floating .review-heading h2:before{display:none}
-.floating .review-heading h2 button,
-.floating .completed-toggle{font:700 12px/1.4 "Segoe UI","Microsoft YaHei",sans-serif!important;background:#fff!important;color:#111!important;border:1px solid #111!important;border-radius:0!important;text-align:left}
-.floating .review-heading h2 button{padding:7px 14px!important;min-width:104px;margin:-7px 0 0 -1px;align-self:flex-start;position:relative;box-shadow:0 2px #fff}
-.floating .review-heading>button{font-size:10px!important;font-weight:400;white-space:nowrap}
-.floating .completed-toggle{width:100%;margin:18px 0 0;padding:8px 12px!important;position:relative;min-height:34px;border-top:1px solid #111!important}
-.floating .completed-toggle:before{content:"";position:absolute;left:-1px;top:-8px;width:102px;height:8px;background:#fff;border:1px solid #111;border-bottom:0}
-.floating #completed-todo-list{border:1px solid #111;border-top:0;padding:0 8px}
-.floating [data-testid=unfinished-todos]{border:1px solid #111;border-top:0;padding:0 8px}
 .floating .todo-review-list{margin-top:0}
 
-/* Matched folder tabs: identical label geometry, one quiet baseline. */
-.floating .todo-review>.review-heading{border:0;border-bottom:1px solid #d4d4d4;padding:0;margin:14px 0 0;min-height:36px;align-items:end}
-.floating .review-heading h2{align-self:auto;display:block;margin:0}
-.floating .review-heading h2 button,
-.floating .completed-toggle{display:flex;align-items:center;gap:7px;box-sizing:border-box;font:600 13px/20px "Segoe UI","Microsoft YaHei",sans-serif!important;color:#111!important;background:#fff!important;border:1px solid #111!important;border-bottom:0!important;border-radius:0!important;width:max-content!important;min-width:132px;min-height:34px;padding:6px 12px!important;margin:0 0 -1px!important;box-shadow:none;position:relative;clip-path:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,0 100%)}
-.floating .review-heading h2 button:after,
-.floating .completed-toggle:after{content:"";position:absolute;right:0;top:0;width:8px;height:1px;background:#111;transform:rotate(45deg);transform-origin:left top}
-.floating .review-heading>button{border:0!important;background:none!important;font-size:10px!important;color:#777!important;padding:6px 2px!important;margin:0 0 4px auto}
-.floating .completed-toggle{margin-top:18px!important;overflow:visible}
-.floating .completed-toggle:before{display:none}
-.floating .folder-arrow{font:11px/20px Consolas,monospace;color:#555;width:9px}
-.floating .folder-count{font:11px/20px Consolas,"Microsoft YaHei",monospace;color:#777}
 .floating .todo-review-list{border-top:0;overflow-x:hidden}
-.floating [data-testid=unfinished-todos],.floating #completed-todo-list{border:0;border-top:1px solid #d4d4d4;padding:0}
+.floating [data-testid=unfinished-todos],.floating #completed-todo-list{border:0;padding:0}
 .floating .capture-records li{border-color:#e5e5e5;padding:10px 4px}
-.floating .completed-toggle+ul:not([hidden]){margin-top:0}
-.floating .completed-toggle:only-child{border-bottom:1px solid #111!important}
-
-.floating .completed-heading{margin-top:18px;border-bottom:1px solid #d4d4d4;display:flex;align-items:end;min-height:36px}
-.floating .completed-heading .completed-toggle{margin-top:0!important;border-bottom:0!important}
-
-/* A single clipped corner with a diagonal spanning its exact 7px cut. */
-.floating .review-heading h2 button:after,
-.floating .completed-toggle:after{right:0;top:0;width:9.8995px;height:1px;transform:rotate(45deg);transform-origin:top left;left:calc(100% - 7px);background:#111}
-.floating .review-heading h2 button,
-.floating .completed-toggle{clip-path:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,0 100%);border-right:0!important}
-.floating .review-heading h2 button:before,
-.floating .completed-toggle:before{content:"";display:block;position:absolute;right:0;top:7px;bottom:0;width:1px;height:auto;border:0;background:#111}
 [data-testid=todo-list-loading]{display:none!important}
-
-/* Use the same explicit corner stem for both folder tabs. */
-.floating .review-heading h2 button,.floating .completed-heading .completed-toggle{border-right:1px solid #111!important}
-.floating .review-heading h2 button:before,.floating .completed-heading .completed-toggle:before{display:none!important}
 .todo-row-delete{flex:none;border:0!important;background:none!important;color:#888!important;padding:2px 6px!important;font-size:18px;line-height:20px}
 .todo-row-delete:hover{color:#111!important;background:#eee!important}
 [data-project-task=true]{position:relative}
@@ -454,11 +415,11 @@ main[data-managing=true]>.management-nav{z-index:10}
 .note-details textarea{width:100%;min-height:160px;max-height:50dvh}
 .note-details input{width:100%}
 .note-details button{margin:8px 8px 0 0}
-.prerequisite-picker{position:relative;min-width:0;max-width:100%}
-.prerequisite-picker summary{overflow-wrap:anywhere;cursor:pointer}
-.prerequisite-options{margin:0;position:fixed;z-index:100;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(420px,calc(100vw - 32px));max-height:70dvh;overflow:auto;background:#fff;color:#222;border:2px solid #444;padding:16px;box-shadow:0 10px 40px #0004}
-.prerequisite-options select{width:100%;max-width:100%;height:auto;max-height:50dvh;white-space:normal}
-.prerequisite-options option{white-space:normal;overflow-wrap:anywhere;padding:8px}
+
+
+
+
+
 input,textarea,select,fieldset{max-width:100%;min-width:0}
 
 .todo-image-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:8px}
@@ -477,3 +438,270 @@ input,textarea,select,fieldset{max-width:100%;min-width:0}
 
 .todo-image-tile .todo-image-remove{opacity:0;pointer-events:none}
 .todo-image-tile:hover .todo-image-remove,.todo-image-tile:focus-within .todo-image-remove{opacity:1;pointer-events:auto}
+
+/* Task inspector */
+.todo-detail-backdrop .todo-detail {
+  display:flex;
+  flex-direction:column;
+  padding:12px 16px 0;
+  scroll-padding-bottom:60px;
+}
+.todo-detail > * {flex-shrink:0; min-width:0}
+.todo-detail header {justify-content:space-between}
+.todo-detail header button {font-size:12px; min-height:30px}
+.todo-detail .inspector-status {padding:0; margin:0; border:0; font-weight:600}
+.todo-detail .todo-full-text {margin:6px 0 12px; font-size:14px; line-height:1.4}
+.todo-detail .inspector-field.task-property {
+  margin:0;
+  padding:0;
+  min-width:0;
+  border-top:1px solid var(--line);
+  border-bottom:0;
+}
+.todo-detail .task-property .property-row {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:center;
+  gap:8px;
+  width:100%;
+  min-height:42px;
+  padding:6px 2px;
+  font:inherit;
+  font-size:13px;
+  text-align:left;
+  cursor:pointer;
+  border:0;
+  background:transparent;
+}
+.property-row span, .filter-summary span {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  color:#555;
+}
+.property-row span {text-align:right}
+.property-row span.late {color:#982e26}
+.property-row::after {content:"\203A";font-size:18px;color:#666}
+.todo-detail .task-property .property-row:is(:hover,:focus-visible):not(:disabled),
+.todo-detail .task-notes .inspector-notes:hover {background:#f3f3f3}
+.todo-detail .task-property h3 {margin:12px 0 0}
+.todo-detail [data-testid=todo-editor] {margin:0;padding:5px 2px 9px;background:transparent;border:0}
+.todo-detail [data-testid=todo-editor] textarea {
+  display:block;
+  width:100%;
+  height:auto;
+  border-radius:0;
+  field-sizing:content;
+  min-height:34px;
+  max-height:none;
+  resize:none;
+  font:inherit;
+  line-height:1.7;
+  padding:4px 0;
+  border:0;
+  border-bottom:1px solid #111;
+}
+.todo-detail [data-field=text] {margin:6px 0 12px;padding:0}
+.todo-detail [data-field=text] textarea {font-size:14px;font-weight:750;line-height:1.4;padding:0;border:0;min-height:20px;overflow-wrap:anywhere}
+.todo-detail [data-testid=todo-editor] textarea:focus-visible {outline:1px solid #888;outline-offset:2px}
+.todo-detail .task-property [data-field=date] label,
+.todo-detail .task-property [data-field=repeat] label {
+  grid-template-columns:auto minmax(0,1fr);
+  align-items:center;
+  gap:8px;
+  font-size:13px;
+  color:#111;
+  font-weight:600;
+}
+.task-property [data-testid=todo-editor] button {font-size:12px;padding:5px 8px}
+.task-property [data-testid=todo-editor] label {display:grid;gap:4px;margin:0 0 6px}
+.task-property [data-testid=todo-editor] :is(input,select) {width:100%;padding:6px;font:inherit}
+.task-property [data-testid=todo-editor] p {font-size:12px; margin:6px 0}
+.property-edit-actions {display:flex; justify-content:flex-end}
+.todo-detail .property-edit-actions button:last-child {background:#111;color:#fff;margin-right:0}
+.todo-detail .project-link {display:block;margin:-2px 0 6px auto;font-size:12px;padding:4px 8px}
+.todo-detail .task-notes {margin:0;padding:12px 0 4px;border-top:1px solid var(--line);border-bottom:0}
+.task-notes h3 {font-size:13px;margin:0 2px 4px}
+.todo-detail .task-notes .inspector-notes {display:block;min-height:34px;padding:5px 2px;background:transparent;border:0;color:#555;cursor:text}
+.todo-detail .todo-images {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px}
+.todo-detail .todo-images p {font-size:13px;margin:0 2px}
+.todo-detail .todo-images>button {font-size:12px;padding:5px 8px}
+.todo-detail .todo-images .todo-image-grid {width:100%}
+.todo-detail .todo-actions {
+  position:sticky;
+  bottom:0;
+  background:white;
+  z-index:3;
+  align-items:center;
+  justify-content:space-between;
+  padding:10px 0;
+  gap:6px;
+}
+body:not(.floating) .todo-detail .todo-actions, .floating .todo-detail .todo-actions {margin:auto 0 0}
+.todo-detail .todo-actions button,
+.todo-detail [data-testid=todo-delete-confirm] button {min-height:36px;padding:6px 10px;font-size:13px}
+.todo-detail .todo-actions button:first-child {background:#111;color:white;flex:1;font-weight:600}
+.todo-detail .todo-actions button:last-child {color:#902b24;border:0;background:transparent}
+.todo-detail .todo-actions button:last-child:hover {background:#fff1ef}
+.todo-detail [data-testid=todo-delete-confirm] button:first-of-type {color:#982e26;border-color:currentColor}
+.todo-detail .todo-actions button:first-child:hover:not(:disabled) {background:#333}
+
+
+.todo-detail .property-row[aria-expanded=true]::after {transform:rotate(90deg)}
+.prerequisite-options {padding-bottom:6px}
+.prerequisite-options input {width:100%;padding:7px;margin:2px 0 6px;border:1px solid var(--line);font:inherit}
+.prerequisite-options .collapse-picker {display:block;margin:6px 0 0 auto;padding:4px 8px;font-size:12px}
+.prerequisite-options p {font-size:12px;margin:6px 2px}
+.picker-list {max-height:min(180px,30vh);overflow:auto}
+.picker-list button {display:block;width:100%;text-align:left;overflow-wrap:anywhere;white-space:normal;border:0;border-bottom:1px solid var(--line);padding:10px}
+.picker-list button[aria-pressed=true] {background:#eee;font-weight:600}
+.picker-list button[aria-pressed=true]::before {content:"✓ "}
+
+/* Live filters */
+.todo-review {container-type:inline-size}
+.todo-review .review-heading {flex-wrap:wrap;gap:6px;align-items:center}
+.todo-review .review-heading h2 {margin:0}
+.todo-review .review-heading h2:before {content:none}
+.todo-review .review-heading h2 button {font-size:14px;padding-left:0!important}
+.todo-review .review-heading .result-heading {font-size:14px}
+.filter-controls,.filter-summary {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.filter-controls {margin-left:auto}
+.todo-review .filter-controls button, .filter-summary button {font-size:12px;padding:6px 10px!important;min-height:30px}
+.todo-review .review-heading button.filter-trigger {border:1px solid #aaa!important}
+.todo-review .review-heading button.filter-trigger:is([data-active=true],[aria-expanded=true]) {background:#171717;color:white}
+.todo-review .task-filters, .task-filters .filter-range {
+  display:grid;
+  gap:12px;
+  grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr));
+}
+.todo-review .task-filters {margin:0;padding:12px 0;border:0;border-bottom:1px solid var(--line)}
+.task-filters .filter-range small {grid-column:1/-1;font-size:12px;color:#555}
+.task-filters .filter-range {grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr))}
+.todo-review .task-filters label {display:grid;gap:4px;min-width:0;margin:0;color:#444;font-size:12px}
+.todo-review .task-filters :is(select,input) {
+  width:100%;
+  min-height:34px;
+  padding:5px 8px;
+  border:1px solid #bbb;
+  background:white;
+  color:#111;
+  font-size:13px;
+}
+.filter-summary {margin-top:10px}
+.filter-summary button {display:flex;gap:8px;max-width:100%;background:#f5f5f5;border:1px solid var(--line)}
+.capture-records li:has(.todo-open[aria-current=true]) {background:#f2f2f2}
+.capture-records li:has(input:checked) .todo-open {text-decoration:line-through;color:#777}
+@container (max-width:620px) {
+  .todo-review .task-filters {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+}
+@container (max-width:470px) {
+  .task-filters .filter-range {grid-template-columns:minmax(0,1fr);gap:8px}
+  .todo-review .filter-controls button {padding:4px 6px!important}
+}
+
+/* Folded index tabs */
+.todo-review .review-heading,.todo-review .completed-heading {
+  display:flex;align-items:end;padding:0;border:0;border-bottom:1px solid #aaa;
+  min-height:36px;overflow:visible;
+}
+.todo-review .completed-heading {margin-top:18px}
+.todo-review .review-heading .filter-controls {padding-bottom:5px}
+.todo-review .review-heading .result-heading {padding-bottom:8px}
+.todo-review .review-heading h2 button,.todo-review .completed-heading .completed-toggle {
+  display:inline-flex;align-items:center;gap:9px;position:relative;isolation:isolate;
+  width:auto;min-width:130px;height:35px;padding:0 20px 0 10px!important;
+  margin:0 0 -1px;border:0!important;background:#151515!important;color:#111;
+  font:650 13px/1 "Microsoft YaHei",sans-serif;letter-spacing:.04em;
+  clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%);
+}
+.todo-review :is(.review-heading h2 button,.completed-toggle)::before {
+  content:"";position:absolute;inset:1px 1px 2px;z-index:-1;background:#eee;
+  clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%);
+}
+.todo-review :is(.review-heading h2 button,.completed-toggle)::after {
+  content:"";position:absolute;top:0;right:0;width:12px;height:12px;
+  background:linear-gradient(45deg,#ccc 45%,#111 46% 54%,transparent 55%);
+  border-left:1px solid;border-bottom:1px solid;
+}
+.todo-review :is(.review-heading h2 button,.completed-toggle)[aria-expanded=true]::before {bottom:0;background:white}
+.todo-review :is(.review-heading h2 button,.completed-toggle):is(:hover,:focus-visible)::before {background:#dedede}
+.todo-review :is(.review-heading h2 button,.completed-toggle):focus-visible {text-decoration:underline}
+.folder-count {font:600 12px/17px Consolas,monospace;letter-spacing:0;padding:0 4px;border-left:1px dashed #888}
+.folder-arrow {width:14px;height:14px;border:1px solid currentColor;background:linear-gradient(#111,#111) center/8px 2px no-repeat,linear-gradient(#111,#111) center/2px 8px no-repeat}
+[aria-expanded=true]>.folder-arrow {background:linear-gradient(white,white) center/8px 2px no-repeat #111}
+.todo-detail .prerequisite-options :is(button,input,p) {font-size:12px;line-height:1.5}
+.todo-detail .picker-list button {padding:7px 8px}
+.todo-detail .record-md,.note-preview {white-space:pre-wrap;overflow-wrap:anywhere}
+.record-md:not(.md-compact) {display:block;white-space:normal;line-height:1.5;font-weight:400;overflow-wrap:anywhere}
+.record-md :is(p,li,blockquote) {white-space:pre-wrap}
+.record-md :is(p,pre,ul,ol,blockquote,table,h1,h2,h3,h4,h5,h6) {margin:5px 0}
+.record-md :is(h1,h2,h3,h4,h5,h6) {font-size:1em;line-height:1.5;font-weight:750}
+.record-md :is(ul,ol) {padding-left:1.5em}
+.record-md ul {list-style:disc}
+.record-md ol {list-style:decimal}
+.record-md li {display:list-item;padding:0;border:0}
+.record-md blockquote {padding-left:9px;border-left:3px solid #444;color:#555}
+.record-md code {font:0.94em/1.5 Consolas,monospace;background:#eee;padding:1px 3px}
+.record-md pre {background:#eee;padding:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.record-md table {display:block;overflow:auto;border-collapse:collapse;font-size:inherit}
+.record-md :is(td,th) {border:1px solid #aaa;padding:3px 6px}
+.md-link {text-decoration:underline;text-underline-offset:2px}
+.note-preview {margin:12px 0;max-height:55vh;overflow:auto}
+
+/* Task status and folding property strip */
+.todo-detail .inspector-status {display:inline-flex;align-items:center;gap:6px}
+.todo-detail header .detail-back {
+  display:grid;place-items:center;width:34px;height:34px;padding:0!important;
+  background:transparent;color:#111;border:0!important;box-shadow:none;
+}
+.todo-detail header .detail-back:is(:hover,:focus-visible) {background:#111!important;color:#fff}
+.todo-detail header .detail-back:active {transform:translateX(-2px)}
+.note-sheet .domain-save {
+  border:1px solid #111!important;border-radius:0;padding:6px 10px!important;
+  color:#111;background:white;box-shadow:2px 2px #111;font-size:12px;
+}
+.note-sheet .domain-save:not(:disabled) {background:#111;color:white}
+.note-sheet .domain-save:active {box-shadow:none;transform:translate(2px,2px)}
+.todo-detail .properties-toggle {
+  width:100%;display:flex;align-items:center;gap:8px;padding:9px 4px;
+  font-size:13px;font-weight:650;border:0;border-top:1px solid #111;
+  background:white;border-radius:0;
+}
+.todo-detail .properties-toggle::after {
+  content:"";flex:1;height:3px;margin-left:4px;
+  background:repeating-linear-gradient(90deg,#aaa 0 2px,transparent 2px 5px);
+}
+.todo-detail .properties-toggle:is(:hover,[aria-expanded=true]) {background:#f3f3f3}
+#todo-properties[hidden]{display:none}
+#todo-properties .task-property {margin-left:10px;padding-left:8px;border-left:1px solid var(--line)}
+.floating [data-notes=true]>h2 {display:none}
+.floating [data-testid=domain-manager]>.card[data-notes=true] {padding:2px 4px 12px 0}
+.note-sheet {
+  background:white;border:1px solid #111;box-shadow:3px 3px 0 #111;
+  margin:4px 4px 18px 0;padding:4px 12px 12px;position:relative;
+}
+.note-sheet:before {content:"";position:absolute;top:-1px;right:-1px;width:14px;height:14px;background:linear-gradient(45deg,#ddd 45%,#111 46% 54%,#fff 55%);border:solid #111;border-width:0 0 1px 1px}
+.note-sheet label {display:block;margin:0;padding:0}
+[data-notes=true] .note-sheet :is(input,textarea) {
+  display:block;width:100%;margin:0;padding:10px 0;border:0;border-radius:0;
+  box-shadow:none;background:white;color:#111;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;
+}
+[data-notes=true] .note-sheet input {border-bottom:1px dashed #bbb;font-size:16px;font-weight:650;padding-right:12px}
+[data-notes=true] .note-sheet textarea {height:auto;field-sizing:content;min-height:96px;max-height:40vh;resize:none}
+[data-notes=true] .note-sheet :is(input,textarea):focus-visible {outline:1px dashed #888;outline-offset:2px}
+.note-sheet .domain-save {display:block;margin:2px 2px 0 auto}
+.note-sheet .domain-save:disabled {color:#777;box-shadow:none;border-color:#ccc!important}
+[data-testid=domain-view][data-notes=true]>ul {list-style:none;margin:0;padding:0}
+[data-testid=domain-view][data-notes=true]>ul>li {
+  display:flex;align-items:center;gap:10px;padding:7px 0;margin:0;border-bottom:1px solid var(--line);
+}
+[data-notes=true]>ul>li>.domain-record-content {flex:1;cursor:pointer;padding:6px 0;font-size:14px;font-weight:600}
+[data-notes=true]>ul>li>.domain-record-content:hover {text-decoration:underline}
+[data-notes=true]>ul>li>button {border:0;background:transparent;font-size:12px;color:#666;padding:6px}
+[data-notes=true]>ul>li>button:hover {color:#902b24}
+.note-details {border:2px solid #111;border-radius:0;box-shadow:4px 4px #111}
+[data-notes=true]>.conflict-panel[data-empty=true] {display:none}
+[data-testid=domain-view][data-notes=true]>ul>li>button {border:0!important;background:transparent!important;padding:6px!important}
+[data-testid=domain-view][data-notes=true]>ul>li>.domain-record-content {cursor:pointer}
+.todo-detail button.properties-toggle {border:0!important;border-top:1px solid #222!important}
+.note-sheet button.domain-save:not(:disabled) {background:#111!important;color:white!important}

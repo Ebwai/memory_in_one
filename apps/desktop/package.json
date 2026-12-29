@@ -5,15 +5,16 @@
   "type": "module",
   "main": "dist/host/main.js",
   "dependencies": {
-    "@workspace/todo-list": "workspace:*",
-    "@workspace/extension-sdk": "workspace:*",
-    "@workspace/server": "workspace:*",
+    "@workspace/adapters": "workspace:*",
     "@workspace/contracts": "workspace:*",
     "@workspace/core": "workspace:*",
-    "@workspace/adapters": "workspace:*",
+    "@workspace/extension-sdk": "workspace:*",
+    "@workspace/server": "workspace:*",
+    "@workspace/todo-list": "workspace:*",
     "@workspace/ui": "workspace:*",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
   }
 }
-

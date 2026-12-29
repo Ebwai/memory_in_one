@@ -8,7 +8,7 @@ import { LocalStoreError } from "@workspace/contracts";
 import { ipcMain } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
 import { join } from "node:path";
-import { todoDefinition, TODO_DOMAIN, prepareTodo, todoConflictPolicy, validateTodoImage } from "@workspace/todo-list";
+import { previousWindowsTodoDefinition, todoDefinition, TODO_DOMAIN, prepareTodo, todoConflictPolicy, validateTodoImage } from "@workspace/todo-list";
 import { ConflictService, LocalContentService, DomainRegistry } from "@workspace/core";
 import { FileExtensionPrograms, SqliteLocalStore } from "@workspace/adapters";
 import { parseExtension, validateExtensionRecord } from "@workspace/extension-sdk";
@@ -44,7 +44,9 @@ export function installDomainFeatures(check: (event: IpcMainInvokeEvent) => void
       }
       const registry = new DomainRegistry(binding.workspace.workspaceId, store, new FileExtensionPrograms(join(base(), "programs", binding.workspace.workspaceId)), (definition) => definition.domainId !== TODO_DOMAIN && !isPresetDomain(definition.domainId));
       const builtin = (await registry.list()).find(entry => entry.definition.domainId === TODO_DOMAIN);
-      if (builtin && builtin.definition.version !== todoDefinition.version) {
+      if (builtin && canonical(builtin.definition) === canonical(previousWindowsTodoDefinition)) {
+        if (!builtin.programAvailable) await registry.register(previousWindowsTodoDefinition, "builtin-todo-restore-1.3.8");
+      } else if (builtin && builtin.definition.version !== todoDefinition.version) {
         await registry.register(todoDefinition, "builtin-todo-upgrade-" + todoDefinition.version);
         writeAttempt = true;
       }
